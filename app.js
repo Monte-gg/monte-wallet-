@@ -110,6 +110,7 @@
 
   const state = {
     user: null,
+    isGuest: false,
     activeView: "overview",
     authMode: "login",
     activityFilter: "all",
@@ -118,6 +119,7 @@
     depositTimer: null,
     syncTimer: null,
     googleSignup: null,
+    forgotPinSession: null,
     theme: "light",
     backend: {
       url: API_BASE_URL,
@@ -316,7 +318,7 @@
   }
 
   function saveCurrentUser() {
-    if (!state.user) return;
+    if (!state.user || state.isGuest) return;
     const users = loadUsers();
     users[state.user.email.trim().toLowerCase()] = state.user;
     writeUsers(users);
@@ -437,7 +439,7 @@
   }
 
   function scheduleBackendSync() {
-    if (!state.user) return;
+    if (!state.user || state.isGuest) return;
     if (state.syncTimer) {
       window.clearTimeout(state.syncTimer);
     }
@@ -592,8 +594,277 @@
 
   document.addEventListener("DOMContentLoaded", init);
 
+  /* ---------- 4e. Countries with Flags, Validation & Guest Dashboard ---------- */
+
+  const ALL_COUNTRIES = Array.isArray(window.MONTE_COUNTRIES) && window.MONTE_COUNTRIES.length
+    ? window.MONTE_COUNTRIES
+    : [{ code: "KE", name: "Kenya", dial: "+254" }];
+
+  function flagUrl(code) {
+    return `https://flagcdn.com/w40/${String(code || "ke").toLowerCase()}.png`;
+  }
+
+  function findCountryByName(name) {
+    const target = String(name || "").trim().toLowerCase();
+    return (
+      ALL_COUNTRIES.find((c) => c.name.toLowerCase() === target) ||
+      ALL_COUNTRIES.find((c) => c.code === "KE") ||
+      ALL_COUNTRIES[0]
+    );
+  }
+
+  function setCountryPickerValue(pickerName, countryName) {
+    const root = document.querySelector(`[data-country-picker="${pickerName}"]`);
+    if (!root) return;
+    const country = findCountryByName(countryName);
+    const hidden = root.querySelector('input[type="hidden"]');
+    const trigger = root.querySelector(".country-trigger");
+    if (hidden) hidden.value = country.name;
+    if (trigger) {
+      trigger.innerHTML = `
+        <img class="country-flag" src="${flagUrl(country.code)}" alt="${escapeHtml(country.name)} flag" loading="lazy" />
+        <span class="country-label">${escapeHtml(country.name)} (${escapeHtml(country.dial)})</span>
+      `;
+    }
+  }
+
+  function initCountryPickers() {
+    $$("[data-country-picker]").forEach((root) => {
+      const pickerName = root.dataset.countryPicker;
+      const trigger = root.querySelector(".country-trigger");
+      const dropdown = root.querySelector(".country-dropdown");
+      const search = root.querySelector(".country-search");
+      const list = root.querySelector(".country-options");
+      const hidden = root.querySelector('input[type="hidden"]');
+
+      const renderOptions = (query = "") => {
+        const q = query.trim().toLowerCase();
+        const selected = hidden?.value || "Kenya";
+        const matches = q
+          ? ALL_COUNTRIES.filter(
+              (c) =>
+                c.name.toLowerCase().includes(q) ||
+                c.dial.toLowerCase().includes(q) ||
+                c.code.toLowerCase().includes(q)
+            )
+          : ALL_COUNTRIES;
+
+        list.innerHTML = matches
+          .map(
+            (c) => `
+              <button type="button" class="country-option ${
+                c.name === selected ? "is-selected" : ""
+              }" data-country-choice="${escapeHtml(c.name)}">
+                <img class="country-flag" src="${flagUrl(c.code)}" alt="" loading="lazy" />
+                <span>${escapeHtml(c.name)}</span>
+                <span class="country-option-dial">${escapeHtml(c.dial)}</span>
+              </button>
+            `
+          )
+          .join("");
+      };
+
+      setCountryPickerValue(pickerName, hidden?.value || "Kenya");
+
+      trigger?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const willOpen = dropdown.hidden;
+        $$(".country-dropdown").forEach((d) => {
+          d.hidden = true;
+        });
+        dropdown.hidden = !willOpen;
+        trigger.setAttribute("aria-expanded", String(willOpen));
+        if (willOpen) {
+          if (search) search.value = "";
+          renderOptions("");
+          search?.focus();
+        }
+      });
+
+      search?.addEventListener("input", () => {
+        renderOptions(search.value);
+      });
+
+      list?.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-country-choice]");
+        if (!btn) return;
+        setCountryPickerValue(pickerName, btn.dataset.countryChoice);
+        dropdown.hidden = true;
+        trigger?.setAttribute("aria-expanded", "false");
+      });
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".country-picker")) {
+        $$(".country-dropdown").forEach((d) => {
+          d.hidden = true;
+        });
+      }
+    });
+  }
+
+  function normalizePhoneDigits(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("0") && digits.length === 10) return `254${digits.slice(1)}`;
+    return digits;
+  }
+
+  function findLocalUserByIdentifier(users, identifier) {
+    const raw = String(identifier || "").trim();
+    if (!raw) return null;
+    if (raw.includes("@")) {
+      return users[raw.toLowerCase()] || null;
+    }
+    const target = normalizePhoneDigits(raw);
+    if (!target || target.length < 7) return null;
+    return (
+      Object.values(users).find((u) => {
+        const d = normalizePhoneDigits(u?.phone || "");
+        return d && (d === target || d.endsWith(target.slice(-9)) || target.endsWith(d.slice(-9)));
+      }) || null
+    );
+  }
+
+  function validateEmailStrict(email) {
+    const value = String(email || "").trim().toLowerCase();
+    if (!isEmail(value)) return "Please enter a valid email address.";
+    const [localPart, domain] = value.split("@");
+    const typos = {
+      "gamil.com": "gmail.com",
+      "gmial.com": "gmail.com",
+      "gmai.com": "gmail.com",
+      "gnail.com": "gmail.com",
+      "gmal.com": "gmail.com",
+      "yaho.com": "yahoo.com",
+      "outlok.com": "outlook.com"
+    };
+    if (typos[domain]) {
+      return `Did you mean ${localPart}@${typos[domain]}? Please fix your email address.`;
+    }
+    if (domain === "gmail.com") {
+      const cleanLocal = localPart.split("+")[0];
+      if (
+        cleanLocal.length < 6 ||
+        cleanLocal.length > 30 ||
+        !/^[a-z0-9.]+$/.test(cleanLocal) ||
+        cleanLocal.startsWith(".") ||
+        cleanLocal.endsWith(".") ||
+        cleanLocal.includes("..")
+      ) {
+        return "That Gmail address is not valid. Gmail usernames use 6–30 letters, numbers, or dots.";
+      }
+    }
+    return "";
+  }
+
+  function validatePhoneStrict(phone, country = "Kenya") {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) {
+      return "Please enter a valid phone number (7 to 15 digits).";
+    }
+    if (/^(\d)\1+$/.test(digits)) {
+      return "That phone number does not appear to be valid.";
+    }
+    if (String(country).toLowerCase() === "kenya") {
+      const okKe =
+        /^0(7|1)\d{8}$/.test(digits) ||
+        /^254(7|1)\d{8}$/.test(digits) ||
+        /^(7|1)\d{8}$/.test(digits);
+      if (!okKe) {
+        return "Enter a valid Kenyan phone number (e.g. 0712 345 678 or +254 712 345 678).";
+      }
+    }
+    return "";
+  }
+
+  function buildGuestPreviewUser() {
+    const now = new Date();
+    const ago = (days) =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 11, 15).toISOString();
+    return {
+      id: "guest_preview",
+      fullName: "Guest Explorer",
+      email: "guest@monte.wallet",
+      phone: "+254 700 000 000",
+      country: "Kenya",
+      pinHash: "",
+      createdAt: now.toISOString(),
+      wallet: {
+        balance: 14850,
+        billsBudget: 4700,
+        currency: "KES",
+        lowBalanceThreshold: 500,
+        alertsEnabled: true,
+        methods: [
+          { id: "g_m1", type: "mpesa", name: "M-Pesa", detail: "0712 345 678", isDefault: true },
+          { id: "g_m2", type: "paypal", name: "PayPal", detail: "you@gmail.com", isDefault: false }
+        ],
+        bills: [
+          { id: "g_b1", name: "Home Wi-Fi", amount: 3000, dueDay: 15, active: true, lastPaidMonth: "" },
+          { id: "g_b2", name: "Electricity", amount: 1500, dueDay: 22, active: true, lastPaidMonth: "" }
+        ],
+        goals: [
+          { id: "g_g1", name: "Emergency Fund", target: 25000, saved: 6500, createdAt: ago(20) },
+          { id: "g_g2", name: "Holiday Trip", target: 40000, saved: 12000, createdAt: ago(10) }
+        ],
+        transactions: [
+          {
+            id: "g_t1",
+            reference: "MW-PREVIEW-01",
+            type: "deposit",
+            direction: "in",
+            title: "Deposit from M-Pesa",
+            amount: 15000,
+            method: "M-Pesa",
+            category: "Deposit",
+            note: "Sample preview deposit",
+            status: "Completed",
+            date: ago(1)
+          },
+          {
+            id: "g_t2",
+            reference: "MW-PREVIEW-02",
+            type: "savings",
+            direction: "internal",
+            title: "Locked into Emergency Fund",
+            amount: 3500,
+            method: "Locked savings",
+            category: "Savings transfer",
+            note: "Automatic goal contribution",
+            status: "Completed",
+            date: ago(2)
+          }
+        ]
+      }
+    };
+  }
+
+  function openGuestDashboard() {
+    state.isGuest = true;
+    state.user = buildGuestPreviewUser();
+    showApp();
+    showToast(
+      "Guest Dashboard",
+      "Explore freely! Create a free account anytime to start your real wallet at KES 0.00.",
+      "info"
+    );
+  }
+
+  function guardGuestAction(actionLabel = "do this") {
+    if (!state.isGuest) return false;
+    showToast(
+      "Create your free account",
+      `Sign up in seconds to ${actionLabel} and save your wallet.`,
+      "info"
+    );
+    openAuth("signup");
+    return true;
+  }
+
   function init() {
     initTheme();
+    initCountryPickers();
     bindStaticEvents();
     restoreSession();
     checkBackendHealth();
@@ -601,7 +872,7 @@
 
     // Check once a minute in case a bill becomes due while the app is open.
     window.setInterval(() => {
-      if (state.user) processDueBills();
+      if (state.user && !state.isGuest) processDueBills();
     }, 60_000);
   }
 
@@ -620,7 +891,10 @@
 
   function showGuest() {
     state.user = null;
+    state.isGuest = false;
     closeAllDialogs();
+    const guestBanner = $("#guest-banner");
+    if (guestBanner) guestBanner.hidden = true;
     $("#guest-app").hidden = false;
     $("#app-shell").hidden = true;
     document.title = "Monte Wallet — Your everyday money, in one calm place";
@@ -632,10 +906,12 @@
     closeAllDialogs();
     $("#guest-app").hidden = true;
     $("#app-shell").hidden = false;
+    const guestBanner = $("#guest-banner");
+    if (guestBanner) guestBanner.hidden = !state.isGuest;
     state.activeView = "overview";
     switchView("overview", { scroll: false });
     renderAll();
-    processDueBills();
+    if (!state.isGuest) processDueBills();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
@@ -1213,8 +1489,10 @@
 
     setIfIdle("#profile-name", user.fullName);
     setIfIdle("#profile-email", user.email);
-    setIfIdle("#profile-country", user.country || "Kenya");
+    setCountryPickerValue("profile", user.country || "Kenya");
     setIfIdle("#profile-phone", user.phone || "");
+    const deleteAcctBtn = $("#open-delete-account-btn");
+    if (deleteAcctBtn) deleteAcctBtn.hidden = Boolean(state.isGuest);
     $("#profile-since").textContent = formatShortDate(user.createdAt);
     renderAvatar($("#profile-avatar"), user);
     const deletePhotoBtn = $("#delete-photo-btn");
@@ -1530,10 +1808,20 @@
     });
 
     $("#upload-photo-btn")?.addEventListener("click", () => {
+      if (guardGuestAction("upload a profile photo")) return;
       $("#profile-photo-input")?.click();
     });
     $("#profile-photo-input")?.addEventListener("change", handlePhotoUpload);
     $("#delete-photo-btn")?.addEventListener("click", handlePhotoDelete);
+
+    $$("[data-open-guest]").forEach((btn) => {
+      btn.addEventListener("click", openGuestDashboard);
+    });
+    $("#forgot-pin-link")?.addEventListener("click", openForgotPinDialog);
+    $("#forgot-pin-request-form")?.addEventListener("submit", handleForgotPinRequest);
+    $("#forgot-pin-reset-form")?.addEventListener("submit", handleForgotPinReset);
+    $("#open-delete-account-btn")?.addEventListener("click", openDeleteAccountDialog);
+    $("#delete-account-form")?.addEventListener("submit", handleDeleteAccountSubmit);
 
     $("#receipts-search")?.addEventListener("input", (event) => {
       state.receiptsQuery = event.target.value || "";
@@ -1675,6 +1963,7 @@
 
   function openActionDialog(name) {
     if (!state.user) return;
+    if (guardGuestAction("manage real wallet actions")) return;
 
     if (name === "deposit") {
       requestDeposit();
@@ -1756,6 +2045,18 @@
     $("#google-signup-banner").hidden = !isGooglePending;
     $("#auth-name-row").hidden = !isSignup;
     $("#auth-country-phone-row").hidden = !isSignup;
+    const forgotRow = $("#auth-forgot-row");
+    if (forgotRow) forgotRow.hidden = isSignup;
+    const emailLabel = $("#auth-email-label");
+    if (emailLabel) emailLabel.textContent = isSignup ? "Email address" : "Email or phone number";
+    const emailInput = $("#auth-email");
+    if (emailInput) {
+      emailInput.type = isSignup ? "email" : "text";
+      emailInput.placeholder = isSignup ? "you@gmail.com" : "you@gmail.com or 0712 345 678";
+    }
+    if (isSignup) {
+      setCountryPickerValue("auth", $("#auth-country")?.value || "Kenya");
+    }
     $("#auth-pin").autocomplete = isSignup ? "new-password" : "current-password";
     $("#auth-title").textContent = isGooglePending
       ? "Complete your account."
@@ -1766,7 +2067,7 @@
       ? "Choose your 4-digit PIN, phone number and country to finish setup."
       : isSignup
       ? "Sign up with Google or email. Your wallet starts cleanly at KES 0.00."
-      : "Log in with your email and 4-digit PIN to pick up where you left off.";
+      : "Log in with your email or phone number and 4-digit PIN.";
     $("#auth-submit").textContent = isSignup ? "Create my wallet" : "Log in";
     $("#auth-pin-hint").textContent = isSignup
       ? "You will use this 4-digit PIN to log in and approve withdrawals."
@@ -1780,48 +2081,60 @@
 
     const isSignup = state.authMode === "signup";
     const name = $("#auth-name").value.trim();
-    const email = $("#auth-email").value.trim().toLowerCase();
+    const rawIdentifier = $("#auth-email").value.trim();
+    const email = rawIdentifier.toLowerCase();
     const country = $("#auth-country")?.value || "Kenya";
     const phone = $("#auth-phone")?.value.trim() || "";
     const pin = $("#auth-pin").value.trim();
     const submit = $("#auth-submit");
 
-    if (isSignup && name.length < 2) {
-      setFormError("auth-error", "Please enter your full name.");
+    if (isSignup) {
+      if (name.length < 2) {
+        setFormError("auth-error", "Please enter your full name.");
+        return;
+      }
+      const emailErr = validateEmailStrict(email);
+      if (emailErr) {
+        setFormError("auth-error", emailErr);
+        return;
+      }
+      const phoneErr = validatePhoneStrict(phone, country);
+      if (phoneErr) {
+        setFormError("auth-error", phoneErr);
+        return;
+      }
+    } else if (!rawIdentifier || rawIdentifier.length < 5) {
+      setFormError("auth-error", "Enter your email address or phone number.");
       return;
     }
-    if (!isEmail(email)) {
-      setFormError("auth-error", "Please enter a valid email address.");
-      return;
-    }
-    if (isSignup && phone.replace(/\D/g, "").length < 7) {
-      setFormError("auth-error", "Please enter a valid phone number.");
-      return;
-    }
+
     if (!isPin(pin)) {
       setFormError("auth-error", "Your PIN must be exactly 4 digits.");
       return;
     }
 
     submit.disabled = true;
-    submit.textContent = isSignup ? "Creating wallet..." : "Checking PIN...";
+    submit.textContent = isSignup ? "Validating & creating..." : "Checking PIN...";
 
     try {
       const users = loadUsers();
-      const existing = users[email];
 
       if (isSignup) {
-        if (existing) {
+        if (users[email]) {
           setFormError("auth-error", "An account with this email already exists. Try logging in.");
+          return;
+        }
+        if (findLocalUserByIdentifier(users, phone)) {
+          setFormError("auth-error", "An account with this phone number already exists. Try logging in.");
           return;
         }
 
         const validation = await apiFetch("/api/auth/validate-signup", {
           method: "POST",
-          body: { email },
+          body: { email, phone, country },
           timeoutMs: 8_000
         });
-        if (validation.status === 400 && validation.data?.field === "email" && validation.data?.error) {
+        if (validation.status === 400 && validation.data?.error) {
           setFormError("auth-error", validation.data.error);
           return;
         }
@@ -1869,6 +2182,7 @@
         });
 
         state.googleSignup = null;
+        state.isGuest = false;
         $("#auth-email").readOnly = false;
         users[email] = user;
         writeUsers(users);
@@ -1882,16 +2196,18 @@
 
         const remoteLogin = await apiFetch("/api/wallet/login", {
           method: "POST",
-          body: { email, pinHash },
+          body: { identifier: rawIdentifier, email: rawIdentifier.includes("@") ? email : "", pinHash },
           timeoutMs: 8_000
         });
         if (remoteLogin.ok && remoteLogin.data?.user) {
           const remoteUser = remoteLogin.data.user;
           if (remoteLogin.data.token) saveAuthToken(remoteLogin.data.token);
-          users[email] = remoteUser;
+          const remoteKey = remoteUser.email.toLowerCase();
+          users[remoteKey] = remoteUser;
           writeUsers(users);
+          state.isGuest = false;
           state.user = remoteUser;
-          saveSession(email);
+          saveSession(remoteKey);
           $("#auth-dialog").close();
           showApp();
           showToast("Welcome back", `Good to see you, ${firstName(remoteUser.fullName)}.`, "success");
@@ -1905,8 +2221,9 @@
           return;
         }
 
+        const existing = findLocalUserByIdentifier(users, rawIdentifier);
         if (!existing) {
-          setFormError("auth-error", "No wallet found for that email. Create an account first.");
+          setFormError("auth-error", "No wallet found for that email or phone number. Create an account first.");
           return;
         }
 
@@ -1915,8 +2232,9 @@
           return;
         }
 
+        state.isGuest = false;
         state.user = existing;
-        saveSession(email);
+        saveSession(existing.email.toLowerCase());
         $("#auth-dialog").close();
         showApp();
         showToast("Welcome back", `Good to see you, ${firstName(existing.fullName)}.`, "success");
@@ -1964,6 +2282,12 @@
   }
 
   function logout() {
+    if (state.isGuest) {
+      state.isGuest = false;
+      state.user = null;
+      showGuest();
+      return;
+    }
     if (!window.confirm("Log out of Monte Wallet? Your wallet stays saved on this device.")) {
       return;
     }
@@ -1971,6 +2295,208 @@
     state.user = null;
     showGuest();
     showToast("Logged out", "Your wallet is saved for next time.", "info");
+  }
+
+  /* ---------- 15b. Forgot PIN & Permanent Account Deletion ---------- */
+
+  function openForgotPinDialog() {
+    const authDialog = $("#auth-dialog");
+    if (authDialog?.open) authDialog.close();
+    state.forgotPinSession = null;
+    $("#forgot-pin-request-form").reset();
+    $("#forgot-pin-reset-form").reset();
+    $("#forgot-pin-request-form").hidden = false;
+    $("#forgot-pin-reset-form").hidden = true;
+    clearFormError("forgot-request-error");
+    clearFormError("forgot-reset-error");
+    const prefill = $("#auth-email")?.value?.trim();
+    if (prefill) $("#forgot-identifier").value = prefill;
+    openDialog("forgot-pin-dialog");
+  }
+
+  async function handleForgotPinRequest(event) {
+    event.preventDefault();
+    clearFormError("forgot-request-error");
+
+    const identifier = $("#forgot-identifier").value.trim();
+    if (!identifier || identifier.length < 5) {
+      setFormError("forgot-request-error", "Enter your email address or phone number.");
+      return;
+    }
+
+    const submit = $("#forgot-request-submit");
+    submit.disabled = true;
+    submit.textContent = "Sending code...";
+
+    try {
+      const res = await apiFetch("/api/wallet/forgot-pin", {
+        method: "POST",
+        body: { identifier },
+        timeoutMs: 10_000
+      });
+
+      if (res.ok && res.data?.ok) {
+        state.forgotPinSession = {
+          identifier,
+          localCode: res.data.resetCode || null,
+          remote: true
+        };
+        $("#forgot-code-notice").textContent = res.data.emailSent
+          ? `We sent a 6-digit reset code to ${res.data.maskedEmail}. Enter it below with your new 4-digit PIN.`
+          : `Use verification code ${res.data.resetCode} to reset your 4-digit PIN now.`;
+        $("#forgot-pin-request-form").hidden = true;
+        $("#forgot-pin-reset-form").hidden = false;
+        $("#forgot-code")?.focus();
+        return;
+      }
+
+      if (res.status === 404) {
+        setFormError("forgot-request-error", res.data?.error || "No wallet found for that email or phone number.");
+        return;
+      }
+
+      const users = loadUsers();
+      const localUser = findLocalUserByIdentifier(users, identifier);
+      if (!localUser) {
+        setFormError("forgot-request-error", "No wallet found for that email or phone number.");
+        return;
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      state.forgotPinSession = {
+        identifier,
+        email: localUser.email,
+        localCode: code,
+        remote: false
+      };
+      $("#forgot-code-notice").textContent = `Use verification code ${code} to reset your 4-digit PIN on this device.`;
+      $("#forgot-pin-request-form").hidden = true;
+      $("#forgot-pin-reset-form").hidden = false;
+      $("#forgot-code")?.focus();
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Send reset code";
+    }
+  }
+
+  async function handleForgotPinReset(event) {
+    event.preventDefault();
+    clearFormError("forgot-reset-error");
+
+    const session = state.forgotPinSession;
+    if (!session) return;
+
+    const code = $("#forgot-code").value.trim();
+    const newPin = $("#forgot-new-pin").value.trim();
+    const confirmPin = $("#forgot-confirm-pin").value.trim();
+
+    if (!/^\d{6}$/.test(code)) {
+      setFormError("forgot-reset-error", "Enter the 6-digit reset code.");
+      return;
+    }
+    if (!isPin(newPin)) {
+      setFormError("forgot-reset-error", "Your new PIN must be exactly 4 digits.");
+      return;
+    }
+    if (newPin !== confirmPin) {
+      setFormError("forgot-reset-error", "The two PINs do not match.");
+      return;
+    }
+
+    const submit = $("#forgot-reset-submit");
+    submit.disabled = true;
+    submit.textContent = "Updating PIN...";
+
+    try {
+      const newPinHash = await hashPin(newPin);
+      if (session.remote) {
+        const res = await apiFetch("/api/wallet/reset-pin", {
+          method: "POST",
+          body: { identifier: session.identifier, code, newPinHash },
+          timeoutMs: 10_000
+        });
+        if (!res.ok) {
+          setFormError("forgot-reset-error", res.data?.error || "Invalid or expired reset code.");
+          return;
+        }
+        if (res.data?.user) {
+          const users = loadUsers();
+          users[res.data.user.email.toLowerCase()] = res.data.user;
+          writeUsers(users);
+        }
+      } else {
+        if (code !== session.localCode) {
+          setFormError("forgot-reset-error", "That reset code is not correct.");
+          return;
+        }
+        const users = loadUsers();
+        const key = session.email.toLowerCase();
+        if (users[key]) {
+          users[key].pinHash = newPinHash;
+          writeUsers(users);
+        }
+      }
+
+      state.forgotPinSession = null;
+      $("#forgot-pin-dialog").close();
+      showToast("PIN reset complete", "You can now log in with your new 4-digit PIN.", "success");
+      openAuth("login");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Update PIN";
+    }
+  }
+
+  function openDeleteAccountDialog() {
+    if (guardGuestAction("delete an account")) return;
+    $("#delete-account-form").reset();
+    clearFormError("delete-account-error");
+    openDialog("delete-account-dialog");
+  }
+
+  async function handleDeleteAccountSubmit(event) {
+    event.preventDefault();
+    clearFormError("delete-account-error");
+    if (!state.user || state.isGuest) return;
+
+    const pin = $("#delete-account-pin").value.trim();
+    if (!isPin(pin)) {
+      setFormError("delete-account-error", "Enter your 4-digit PIN to confirm deletion.");
+      return;
+    }
+
+    const submit = $("#delete-account-submit");
+    submit.disabled = true;
+    submit.textContent = "Deleting...";
+
+    try {
+      const pinHash = await hashPin(pin);
+      if (pinHash !== state.user.pinHash) {
+        setFormError("delete-account-error", "Incorrect 4-digit PIN. Account was not deleted.");
+        return;
+      }
+
+      const res = await apiFetch("/api/wallet/account", {
+        method: "DELETE",
+        body: { pinHash },
+        timeoutMs: 10_000
+      });
+      if (res.status === 401) {
+        setFormError("delete-account-error", res.data?.error || "Incorrect PIN.");
+        return;
+      }
+
+      const users = loadUsers();
+      delete users[state.user.email.toLowerCase()];
+      writeUsers(users);
+      clearSession();
+      state.user = null;
+      $("#delete-account-dialog").close();
+      showGuest();
+      showToast("Account deleted", "Your Monte Wallet account has been permanently removed.", "info");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Delete permanently";
+    }
   }
 
   /* ---------- 16. Deposit ---------- */
@@ -2618,6 +3144,7 @@
   function handleProfileSubmit(event) {
     event.preventDefault();
     clearFormError("profile-error");
+    if (guardGuestAction("save profile changes")) return;
 
     const name = $("#profile-name").value.trim();
     const email = $("#profile-email").value.trim().toLowerCase();
@@ -2628,13 +3155,17 @@
       setFormError("profile-error", "Please enter your full name.");
       return;
     }
-    if (!isEmail(email)) {
-      setFormError("profile-error", "Please enter a valid email address.");
+    const emailErr = validateEmailStrict(email);
+    if (emailErr) {
+      setFormError("profile-error", emailErr);
       return;
     }
-    if (phone && phone.replace(/\D/g, "").length < 7) {
-      setFormError("profile-error", "Please enter a valid phone number.");
-      return;
+    if (phone) {
+      const phoneErr = validatePhoneStrict(phone, country);
+      if (phoneErr) {
+        setFormError("profile-error", phoneErr);
+        return;
+      }
     }
 
     const users = loadUsers();

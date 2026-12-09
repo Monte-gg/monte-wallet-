@@ -119,6 +119,77 @@ export async function getUserByEmail(email) {
   return store[key] || null;
 }
 
+export function normalizePhoneDigits(raw = "") {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0") && digits.length === 10) return `254${digits.slice(1)}`;
+  return digits;
+}
+
+export async function getUserByIdentifier(identifier) {
+  const raw = String(identifier || "").trim();
+  if (!raw) return null;
+  if (raw.includes("@")) {
+    return getUserByEmail(raw);
+  }
+
+  const targetDigits = normalizePhoneDigits(raw);
+  if (!targetDigits || targetDigits.length < 7) return null;
+
+  const matchesPhone = (user) => {
+    const userDigits = normalizePhoneDigits(user?.phone || "");
+    if (!userDigits) return false;
+    return (
+      userDigits === targetDigits ||
+      userDigits.endsWith(targetDigits.slice(-9)) ||
+      targetDigits.endsWith(userDigits.slice(-9))
+    );
+  };
+
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest("monte_wallets?select=*&limit=500");
+      lastStorageMode = "supabase";
+      if (Array.isArray(rows)) {
+        const found = rows.map(rowToUser).find(matchesPhone);
+        if (found) return found;
+      }
+      return null;
+    } catch (err) {
+      console.warn("[store] Supabase phone lookup failed, falling back to local JSON:", err.message);
+      lastStorageMode = "local-json-fallback";
+    }
+  }
+
+  const store = await readLocalStore();
+  return Object.values(store).find(matchesPhone) || null;
+}
+
+export async function deleteUserByEmail(email) {
+  const key = String(email || "").trim().toLowerCase();
+  if (!key) return false;
+
+  if (hasSupabaseConfig) {
+    try {
+      await supabaseRest(`monte_wallets?email=eq.${encodeURIComponent(key)}`, {
+        method: "DELETE",
+        prefer: "return=minimal"
+      });
+      lastStorageMode = "supabase";
+    } catch (err) {
+      console.warn("[store] Supabase delete failed, falling back to local JSON:", err.message);
+      lastStorageMode = "local-json-fallback";
+    }
+  }
+
+  const store = await readLocalStore();
+  if (store[key]) {
+    delete store[key];
+    await writeLocalStore(store);
+  }
+  return true;
+}
+
 export async function saveUser(user, previousEmail = null) {
   const key = String(user.email || "").trim().toLowerCase();
   const prevKey = previousEmail ? String(previousEmail).trim().toLowerCase() : null;

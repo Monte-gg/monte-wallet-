@@ -4713,6 +4713,227 @@ html[data-theme="dark"] .nav-item.is-active {
   color: #0d2b22;
 }
 
+/* Fix NO BILLS, 0 GOALS, and lock pills in dark mode */
+html[data-theme="dark"] .status-pill.muted,
+html[data-theme="dark"] .mini-badge,
+html[data-theme="dark"] .lock-pill {
+  background: #1f332c;
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+}
+
+html[data-theme="dark"] .status-pill.good,
+html[data-theme="dark"] .lock-pill.complete {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+html[data-theme="dark"] .status-pill.warn {
+  background: var(--amber-soft);
+  color: #ffd782;
+}
+
+html[data-theme="dark"] .status-pill.bad {
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
+/* Guest preview banner */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 92% 20%, rgb(201 242 108 / 22%), transparent 38%),
+    linear-gradient(125deg, #0d3b2e, #155542);
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.guest-banner-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+  background: rgb(201 242 108 / 18%);
+  color: var(--lime);
+}
+
+.guest-banner-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.guest-banner-copy strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.guest-banner-copy p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: rgb(255 255 255 / 78%);
+}
+
+.guest-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .guest-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Country picker with flag images */
+.country-picker {
+  position: relative;
+}
+
+.country-trigger {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.country-trigger::after {
+  content: "▾";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.country-flag {
+  width: 22px;
+  height: 15px;
+  object-fit: cover;
+  border-radius: 3px;
+  flex: none;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 10%);
+}
+
+.country-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.country-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  min-width: 240px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+}
+
+.country-search {
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.country-options {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.country-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+
+.country-option:hover,
+.country-option.is-selected {
+  background: var(--lime-soft);
+}
+
+.country-option-dial {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+html[data-theme="dark"] .country-trigger,
+html[data-theme="dark"] .country-dropdown {
+  background: #0f1b17;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .country-option {
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .country-option:hover,
+html[data-theme="dark"] .country-option.is-selected {
+  background: #1f332c;
+}
+
+.auth-helper-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+
+.settings-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+
+.btn-danger:hover {
+  background: #b63d2d;
+}
+
 @media (max-width: 960px) {
   .side-nav {
     grid-template-columns: repeat(6, minmax(0, 1fr));

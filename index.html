@@ -102,7 +102,10 @@
                 Start your wallet
                 <svg class="icon"><use href="#icon-chevron-right"></use></svg>
               </button>
-              <button class="btn btn-outline btn-lg" type="button" data-open-auth="login">I already have an account</button>
+              <button class="btn btn-outline btn-lg" type="button" data-open-guest>
+                <svg class="icon"><use href="#icon-eye"></use></svg> Preview dashboard
+              </button>
+              <button class="btn btn-ghost btn-lg" type="button" data-open-auth="login">Log in</button>
             </div>
             <div class="hero-trust">
               <span><svg class="icon"><use href="#icon-check"></use></svg> Starts clean at KES 0.00</span>
@@ -291,7 +294,7 @@
           </div>
           <div class="cta-actions">
             <button class="btn btn-lime btn-lg" type="button" data-open-auth="signup">Create account</button>
-            <button class="btn btn-dark-outline btn-lg" type="button" data-open-auth="login">Log in</button>
+            <button class="btn btn-dark-outline btn-lg" type="button" data-open-guest>Explore as Guest</button>
           </div>
         </div>
       </section>
@@ -406,6 +409,19 @@
       </header>
 
       <div class="content-wrap">
+        <!-- GUEST PREVIEW BANNER -->
+        <div id="guest-banner" class="guest-banner" role="region" aria-label="Guest preview notice" hidden>
+          <span class="guest-banner-icon"><svg class="icon"><use href="#icon-spark"></use></svg></span>
+          <div class="guest-banner-copy">
+            <strong>You are exploring the Guest Dashboard</strong>
+            <p>Create your free Monte Wallet account in 30 seconds to deposit via M-Pesa, automate bills, lock savings, and download official PDF receipts.</p>
+          </div>
+          <div class="guest-banner-actions">
+            <button class="btn btn-lime btn-small" type="button" data-open-auth="signup">Create free account</button>
+            <button class="btn btn-dark-outline btn-small" type="button" data-open-auth="login">Log in</button>
+          </div>
+        </div>
+
         <!-- LOW BALANCE BANNER -->
         <div id="low-balance-banner" class="low-balance-banner" role="alert" hidden>
           <span class="low-balance-icon"><svg class="icon"><use href="#icon-alert"></use></svg></span>
@@ -661,21 +677,20 @@
                     <input type="email" id="profile-email" autocomplete="email" maxlength="120" required />
                   </label>
                   <div class="field-row">
-                    <label class="field">
+                    <div class="field">
                       <span>Country</span>
-                      <select id="profile-country">
-                        <option value="Kenya">Kenya (+254)</option>
-                        <option value="Uganda">Uganda (+256)</option>
-                        <option value="Tanzania">Tanzania (+255)</option>
-                        <option value="Rwanda">Rwanda (+250)</option>
-                        <option value="Nigeria">Nigeria (+234)</option>
-                        <option value="South Africa">South Africa (+27)</option>
-                        <option value="Ghana">Ghana (+233)</option>
-                        <option value="United Kingdom">United Kingdom (+44)</option>
-                        <option value="United States">United States (+1)</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </label>
+                      <div class="country-picker" data-country-picker="profile">
+                        <input type="hidden" id="profile-country" value="Kenya" />
+                        <button type="button" class="country-trigger" id="profile-country-trigger" aria-haspopup="listbox" aria-expanded="false">
+                          <img class="country-flag" src="https://flagcdn.com/w40/ke.png" alt="Kenya flag" />
+                          <span class="country-label">Kenya (+254)</span>
+                        </button>
+                        <div class="country-dropdown" hidden>
+                          <input type="search" class="country-search" placeholder="Search any country..." autocomplete="off" />
+                          <div class="country-options" role="listbox"></div>
+                        </div>
+                      </div>
+                    </div>
                     <label class="field">
                       <span>Phone number</span>
                       <input type="tel" id="profile-phone" autocomplete="tel" maxlength="30" placeholder="e.g. +254 712 345 678" />
@@ -780,9 +795,14 @@
 
             <div class="settings-footer">
               <p><svg class="icon"><use href="#icon-shield"></use></svg> <span id="backend-status-text">Backend: connecting to monte-wallet-api.onrender.com...</span></p>
-              <button class="btn btn-outline btn-small" type="button" data-logout>
-                <svg class="icon"><use href="#icon-logout"></use></svg> Log out
-              </button>
+              <div class="settings-footer-actions">
+                <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="open-delete-account-btn">
+                  <svg class="icon"><use href="#icon-trash"></use></svg> Delete account permanently
+                </button>
+                <button class="btn btn-outline btn-small" type="button" data-logout>
+                  <svg class="icon"><use href="#icon-logout"></use></svg> Log out
+                </button>
+              </div>
             </div>
           </section>
         </main>
@@ -836,26 +856,25 @@
       </label>
 
       <label class="field">
-        <span>Email address</span>
-        <input type="email" id="auth-email" autocomplete="email" maxlength="120" placeholder="you@example.com" required />
+        <span id="auth-email-label">Email or phone number</span>
+        <input type="text" id="auth-email" autocomplete="username" maxlength="120" placeholder="you@gmail.com or 0712 345 678" required />
       </label>
 
       <div class="field-row" id="auth-country-phone-row" hidden>
-        <label class="field">
+        <div class="field">
           <span>Country</span>
-          <select id="auth-country">
-            <option value="Kenya">Kenya (+254)</option>
-            <option value="Uganda">Uganda (+256)</option>
-            <option value="Tanzania">Tanzania (+255)</option>
-            <option value="Rwanda">Rwanda (+250)</option>
-            <option value="Nigeria">Nigeria (+234)</option>
-            <option value="South Africa">South Africa (+27)</option>
-            <option value="Ghana">Ghana (+233)</option>
-            <option value="United Kingdom">United Kingdom (+44)</option>
-            <option value="United States">United States (+1)</option>
-            <option value="Other">Other</option>
-          </select>
-        </label>
+          <div class="country-picker" data-country-picker="auth">
+            <input type="hidden" id="auth-country" value="Kenya" />
+            <button type="button" class="country-trigger" id="auth-country-trigger" aria-haspopup="listbox" aria-expanded="false">
+              <img class="country-flag" src="https://flagcdn.com/w40/ke.png" alt="Kenya flag" />
+              <span class="country-label">Kenya (+254)</span>
+            </button>
+            <div class="country-dropdown" hidden>
+              <input type="search" class="country-search" placeholder="Search any country..." autocomplete="off" />
+              <div class="country-options" role="listbox"></div>
+            </div>
+          </div>
+        </div>
         <label class="field">
           <span>Phone number</span>
           <input type="tel" id="auth-phone" autocomplete="tel" maxlength="30" placeholder="e.g. 0712 345 678" />
@@ -866,6 +885,10 @@
         <span>4-digit PIN</span>
         <input type="password" id="auth-pin" inputmode="numeric" autocomplete="current-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
       </label>
+
+      <div class="auth-helper-row" id="auth-forgot-row">
+        <button class="text-button" type="button" id="forgot-pin-link">Forgot your PIN?</button>
+      </div>
 
       <p class="form-hint" id="auth-pin-hint">Enter the 4-digit PIN you chose when creating your wallet.</p>
       <p class="form-error" id="auth-error" role="alert" hidden></p>
@@ -1230,9 +1253,75 @@
     </div>
   </dialog>
 
+  <!-- =========================================================
+       13. FORGOT PIN DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="forgot-pin-dialog" aria-labelledby="forgot-pin-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="forgot-pin-title">Reset your PIN</h2>
+    <p class="dialog-subtitle" id="forgot-pin-subtitle">Enter your email address or phone number to receive a 6-digit reset code.</p>
+
+    <form id="forgot-pin-request-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Email or phone number</span>
+        <input type="text" id="forgot-identifier" maxlength="120" placeholder="you@gmail.com or 0712 345 678" required />
+      </label>
+      <p class="form-error" id="forgot-request-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" type="submit" id="forgot-request-submit">Send reset code</button>
+    </form>
+
+    <form id="forgot-pin-reset-form" class="stack-form" novalidate hidden>
+      <p class="form-hint" id="forgot-code-notice"></p>
+      <label class="field">
+        <span>6-digit reset code</span>
+        <input type="text" id="forgot-code" inputmode="numeric" maxlength="6" placeholder="123456" required />
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>New 4-digit PIN</span>
+          <input type="password" id="forgot-new-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+        </label>
+        <label class="field">
+          <span>Confirm PIN</span>
+          <input type="password" id="forgot-confirm-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+        </label>
+      </div>
+      <p class="form-error" id="forgot-reset-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" type="submit" id="forgot-reset-submit">Update PIN</button>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       14. DELETE ACCOUNT PERMANENTLY DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="delete-account-dialog" aria-labelledby="delete-account-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-alert"></use></svg></span>
+    <h2 id="delete-account-title">Delete account permanently</h2>
+    <p class="dialog-subtitle">This permanently deletes your Monte Wallet profile, balance, bills, savings goals, and receipts from both your browser and the cloud database. This cannot be undone.</p>
+
+    <form id="delete-account-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Confirm your 4-digit PIN</span>
+        <input type="password" id="delete-account-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+      </label>
+      <p class="form-error" id="delete-account-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-danger" type="submit" id="delete-account-submit">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Toast messages appear here. -->
   <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
 
+  <script src="countries.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

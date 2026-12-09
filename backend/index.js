@@ -1,10 +1,18 @@
 import "dotenv/config";
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { getStorageMode, getUserByEmail, saveUser } from "./store.js";
+import {
+  deleteUserByEmail,
+  getStorageMode,
+  getUserByEmail,
+  getUserByIdentifier,
+  normalizePhoneDigits,
+  saveUser
+} from "./store.js";
 import {
   getStkPushStatus,
   initiateStkPush,
@@ -162,8 +170,45 @@ app.get("/health", (_req, res) => {
 
 /* ---------- Validation & Optional Welcome Email ---------- */
 
-app.post("/api/auth/validate-signup", (req, res) => {
+const DOMAIN_TYPOS = {
+  "gamil.com": "gmail.com",
+  "gmial.com": "gmail.com",
+  "gmai.com": "gmail.com",
+  "gnail.com": "gmail.com",
+  "gmal.com": "gmail.com",
+  "gmail.co": "gmail.com",
+  "yaho.com": "yahoo.com",
+  "yahooo.com": "yahoo.com",
+  "outlok.com": "outlook.com",
+  "hotmial.com": "hotmail.com"
+};
+
+function validatePhoneNumber(phone, country = "") {
+  const raw = String(phone || "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) {
+    return { valid: false, error: "Enter a valid phone number (7 to 15 digits)." };
+  }
+  if (/^(\d)\1+$/.test(digits)) {
+    return { valid: false, error: "That phone number does not appear to be valid." };
+  }
+  if (String(country).toLowerCase() === "kenya") {
+    const okKe =
+      /^0(7|1)\d{8}$/.test(digits) ||
+      /^254(7|1)\d{8}$/.test(digits) ||
+      /^(7|1)\d{8}$/.test(digits);
+    if (!okKe) {
+      return { valid: false, error: "Enter a valid Kenyan phone number (e.g. 0712 345 678 or +254 712 345 678)." };
+    }
+  }
+  return { valid: true, normalized: normalizePhoneDigits(raw) };
+}
+
+app.post("/api/auth/validate-signup", async (req, res) => {
   const email = normalizeEmail(req.body?.email);
+  const phone = String(req.body?.phone || "").trim();
+  const country = String(req.body?.country || "").trim();
+
   if (!EMAIL_RE.test(email)) {
     return res.status(400).json({
       ok: false,
@@ -171,14 +216,73 @@ app.post("/api/auth/validate-signup", (req, res) => {
       error: "Please enter a valid email address."
     });
   }
-  const domain = email.split("@")[1] || "";
+
+  const [localPart, domain] = email.split("@");
+  if (DOMAIN_TYPOS[domain]) {
+    return res.status(400).json({
+      ok: false,
+      field: "email",
+      error: `Did you mean ${localPart}@${DOMAIN_TYPOS[domain]}? Please check your email spelling.`
+    });
+  }
   if (DISPOSABLE_DOMAINS.has(domain)) {
     return res.status(400).json({
       ok: false,
       field: "email",
-      error: "Please use a permanent email address instead of a disposable inbox."
+      error: "Please use a real permanent email address instead of a disposable inbox."
     });
   }
+  if (domain === "gmail.com") {
+    const cleanLocal = localPart.split("+")[0];
+    if (
+      cleanLocal.length < 6 ||
+      cleanLocal.length > 30 ||
+      !/^[a-z0-9.]+$/.test(cleanLocal) ||
+      cleanLocal.startsWith(".") ||
+      cleanLocal.endsWith(".") ||
+      cleanLocal.includes("..")
+    ) {
+      return res.status(400).json({
+        ok: false,
+        field: "email",
+        error: "That Gmail address format is not valid. Gmail usernames use 6–30 letters, numbers, or dots."
+      });
+    }
+  }
+
+  try {
+    const mx = await Promise.race([
+      dns.resolveMx(domain),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("MX timeout")), 3000))
+    ]);
+    if (!Array.isArray(mx) || mx.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        field: "email",
+        error: `The email domain "${domain}" cannot receive mail. Please use a valid email address.`
+      });
+    }
+  } catch (err) {
+    if (err?.code === "ENOTFOUND" || err?.code === "ENODATA") {
+      return res.status(400).json({
+        ok: false,
+        field: "email",
+        error: `The email domain "${domain}" does not exist. Please check your email address.`
+      });
+    }
+  }
+
+  if (phone) {
+    const phoneCheck = validatePhoneNumber(phone, country);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({
+        ok: false,
+        field: "phone",
+        error: phoneCheck.error
+      });
+    }
+  }
+
   return res.json({ ok: true, normalizedEmail: email });
 });
 
@@ -268,16 +372,16 @@ app.post("/api/wallet/signup", async (req, res) => {
 
 app.post("/api/wallet/login", async (req, res) => {
   try {
-    const email = normalizeEmail(req.body?.email);
+    const identifier = String(req.body?.identifier || req.body?.email || "").trim();
     const pinHash = String(req.body?.pinHash || "").trim();
 
-    if (!EMAIL_RE.test(email) || !pinHash) {
-      return res.status(400).json({ ok: false, error: "Email and 4-digit PIN are required." });
+    if (!identifier || !pinHash) {
+      return res.status(400).json({ ok: false, error: "Email or phone number and 4-digit PIN are required." });
     }
 
-    const user = await getUserByEmail(email);
+    const user = await getUserByIdentifier(identifier);
     if (!user) {
-      return res.status(404).json({ ok: false, error: "No wallet found for that email." });
+      return res.status(404).json({ ok: false, error: "No wallet found for that email or phone number." });
     }
 
     if (!safeEqual(user.pinHash, pinHash)) {
@@ -289,6 +393,114 @@ app.post("/api/wallet/login", async (req, res) => {
   } catch (err) {
     console.error("POST /api/wallet/login failed:", err);
     return res.status(500).json({ ok: false, error: "Could not log in right now." });
+  }
+});
+
+/* ---------- Forgot PIN & Permanent Account Deletion ---------- */
+
+const pinResetCodes = new Map();
+
+app.post("/api/wallet/forgot-pin", async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+    if (!identifier) {
+      return res.status(400).json({ ok: false, error: "Enter your email address or phone number." });
+    }
+
+    const user = await getUserByIdentifier(identifier);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "No wallet found for that email or phone number." });
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    pinResetCodes.set(user.email, {
+      code,
+      expiresAt: Date.now() + 15 * 60 * 1000
+    });
+
+    let emailSent = false;
+    const brevoKey = (process.env.BREVO_API_KEY || "").trim();
+    const senderEmail = (process.env.BREVO_SENDER_EMAIL || "").trim();
+    const senderName = (process.env.BREVO_SENDER_NAME || "Monte Wallet").trim();
+
+    if (brevoKey && senderEmail && user.email) {
+      try {
+        const mailRes = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: { "api-key": brevoKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sender: { email: senderEmail, name: senderName },
+            to: [{ email: user.email, name: user.fullName }],
+            subject: "Monte Wallet — Your PIN Reset Code",
+            htmlContent: `<p>Hi ${user.fullName},</p><p>Your 6-digit PIN reset code is: <strong>${code}</strong></p><p>This code expires in 15 minutes.</p>`
+          })
+        });
+        emailSent = mailRes.ok;
+      } catch (err) {
+        console.warn("[forgot-pin] Brevo send failed:", err.message);
+      }
+    }
+
+    return res.json({
+      ok: true,
+      emailSent,
+      maskedEmail: user.email.replace(/(^.).+(@.*$)/, "$1***$2"),
+      ...(!emailSent ? { resetCode: code } : {})
+    });
+  } catch (err) {
+    console.error("POST /api/wallet/forgot-pin failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not start PIN reset." });
+  }
+});
+
+app.post("/api/wallet/reset-pin", async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+    const code = String(req.body?.code || "").trim();
+    const newPinHash = String(req.body?.newPinHash || "").trim();
+
+    if (!identifier || !code || newPinHash.length < 8) {
+      return res.status(400).json({ ok: false, error: "Account, 6-digit reset code, and new 4-digit PIN are required." });
+    }
+
+    const user = await getUserByIdentifier(identifier);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Account not found." });
+    }
+
+    const entry = pinResetCodes.get(user.email);
+    if (!entry || Date.now() > entry.expiresAt || !safeEqual(entry.code, code)) {
+      return res.status(400).json({ ok: false, error: "Invalid or expired reset code." });
+    }
+
+    pinResetCodes.delete(user.email);
+    const updated = { ...user, pinHash: newPinHash };
+    const saved = await saveUser(updated);
+    return res.json({ ok: true, user: saved });
+  } catch (err) {
+    console.error("POST /api/wallet/reset-pin failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not reset PIN." });
+  }
+});
+
+app.delete("/api/wallet/account", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const pinHash = String(req.body?.pinHash || "").trim();
+    const user = await getUserByEmail(email);
+
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+    if (!pinHash || !safeEqual(user.pinHash, pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect 4-digit PIN. Account was not deleted." });
+    }
+
+    await deleteUserByEmail(email);
+    return res.json({ ok: true, deleted: true });
+  } catch (err) {
+    console.error("DELETE /api/wallet/account failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not delete account." });
   }
 });
 

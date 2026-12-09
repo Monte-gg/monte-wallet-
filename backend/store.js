@@ -6,28 +6,50 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "wallets.json");
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_KEY);
+const DEFAULT_SUPABASE_URL = "https://zffoozoifgmgplukzxzd.supabase.co";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
+  "sb_publishable_ZIi8Hol_U8AMTrrRdgAJdw_CxUiMNpa";
 
-let supabaseReady = hasSupabaseConfig;
+const SUPABASE_URL = (process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL)
+  .trim()
+  .replace(/\/+$/, "");
+const SUPABASE_KEY = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY
+).trim();
+
+const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_KEY);
+let lastStorageMode = hasSupabaseConfig ? "supabase" : "local-json";
+
+function buildSupabaseHeaders(extra = {}, prefer = "return=representation") {
+  const headers = {
+    apikey: SUPABASE_KEY,
+    "Content-Type": "application/json",
+    Prefer: prefer,
+    ...extra
+  };
+  // Legacy JWT keys (anon/service_role) also expect Authorization: Bearer <jwt>.
+  // New sb_publishable_ / sb_secret_ keys authenticate via the apikey header.
+  if (SUPABASE_KEY.split(".").length === 3) {
+    headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+  }
+  return headers;
+}
 
 async function supabaseRest(relativePath, options = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${relativePath}`, {
     method: options.method || "GET",
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-      "Content-Type": "application/json",
-      Prefer: options.prefer || "return=representation",
-      ...(options.headers || {})
-    },
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+    headers: buildSupabaseHeaders(options.headers, options.prefer),
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(8000)
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    const err = new Error(`Supabase REST error ${res.status}: ${text.slice(0, 200)}`);
+    const err = new Error(`Supabase REST error ${res.status}: ${text.slice(0, 220)}`);
     err.status = res.status;
     throw err;
   }
@@ -67,22 +89,23 @@ async function writeLocalStore(data) {
 }
 
 export function getStorageMode() {
-  return supabaseReady ? "supabase" : "local-json";
+  return lastStorageMode;
 }
 
 export async function getUserByEmail(email) {
   const key = String(email || "").trim().toLowerCase();
   if (!key) return null;
 
-  if (supabaseReady) {
+  if (hasSupabaseConfig) {
     try {
       const rows = await supabaseRest(
         `monte_wallets?email=eq.${encodeURIComponent(key)}&select=*&limit=1`
       );
+      lastStorageMode = "supabase";
       return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : null;
     } catch (err) {
       console.warn("[store] Supabase read failed, falling back to local JSON:", err.message);
-      supabaseReady = false;
+      lastStorageMode = "local-json-fallback";
     }
   }
 
@@ -94,7 +117,7 @@ export async function saveUser(user, previousEmail = null) {
   const key = String(user.email || "").trim().toLowerCase();
   const prevKey = previousEmail ? String(previousEmail).trim().toLowerCase() : null;
 
-  if (supabaseReady) {
+  if (hasSupabaseConfig) {
     try {
       if (prevKey && prevKey !== key) {
         await supabaseRest(
@@ -118,10 +141,11 @@ export async function saveUser(user, previousEmail = null) {
         prefer: "resolution=merge-duplicates,return=representation",
         body: payload
       });
+      lastStorageMode = "supabase";
       return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : user;
     } catch (err) {
       console.warn("[store] Supabase write failed, falling back to local JSON:", err.message);
-      supabaseReady = false;
+      lastStorageMode = "local-json-fallback";
     }
   }
 

@@ -14,7 +14,7 @@
   /* ---------- 1. Constants ---------- */
 
   const API_BASE_URL = (
-    window.MONTE_WALLET_API_URL || "https://monte-events-1.onrender.com"
+    window.MONTE_WALLET_API_URL || "https://monte-wallet-api.onrender.com"
   ).replace(/\/+$/, "");
 
   window.MONTE_WALLET_API_URL = API_BASE_URL;
@@ -433,7 +433,7 @@
     state.syncTimer = window.setTimeout(async () => {
       state.syncTimer = null;
       if (!state.user || state.user.email.toLowerCase() === DEMO_EMAIL) return;
-      await apiFetch("/api/wallet/sync", {
+      const syncRes = await apiFetch("/api/wallet/sync", {
         method: "PUT",
         body: {
           email: state.user.email,
@@ -443,6 +443,9 @@
         },
         timeoutMs: 10_000
       });
+      if (syncRes.ok && syncRes.data?.token) {
+        saveAuthToken(syncRes.data.token);
+      }
     }, 800);
   }
 

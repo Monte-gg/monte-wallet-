@@ -1,0 +1,29 @@
+# Render Blueprint for Monte Wallet Backend
+# Connect Monte-gg/monte-wallet- on https://dashboard.render.com -> New -> Blueprint
+services:
+  - type: web
+    name: monte-wallet-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: https://monte-gg.github.io
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: PROWLPAY_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false

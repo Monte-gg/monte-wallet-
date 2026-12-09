@@ -263,7 +263,23 @@ For a real product, move balances and authentication to a backend (for example S
 
 ---
 
-## 9. Good next steps
+## 9. Deploying the Dedicated Render Backend
+
+Monte Wallet includes its own standalone Node/Express backend in `backend/` and a one-click Render Blueprint in `render.yaml`:
+
+1. Go to [Render Dashboard](https://dashboard.render.com) → **New** → **Blueprint**.
+2. Connect the `Monte-gg/monte-wallet-` repository.
+3. Render automatically reads `render.yaml` and deploys `monte-wallet-api` (`https://monte-wallet-api.onrender.com`).
+4. Optional environment variables on Render:
+   - `PROWLPAY_API_KEY` — enables real M-Pesa STK Push deposits (falls back to simulated deposits if omitted).
+   - `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` — persists wallets in Postgres (run `backend/supabase_schema.sql` in Supabase SQL Editor).
+   - `BREVO_API_KEY` + `BREVO_SENDER_EMAIL` — sends welcome emails on signup.
+
+If your Render service gets a different URL (e.g. `monte-wallet-api-xxxx.onrender.com`), update `API_BASE_URL` at the top of `app.js`.
+
+---
+
+## 10. Good next steps
 
 - Replace `localStorage` with a backend.
 - Add real authentication and server-side PIN verification.

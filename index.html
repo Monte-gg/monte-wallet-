@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0d3b2e" />
-  <meta name="description" content="Monte Wallet is a beginner-friendly personal wallet demo for tracking money, paying bills and growing locked savings." />
+  <meta name="description" content="Monte Wallet — track your everyday money, pay bills on time, grow locked savings and download PDF receipts." />
   <title>Monte Wallet — Your everyday money, in one calm place</title>
 
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d3b2e'/%3E%3Cpath d='M16 46V20l16 17 16-17v26' stroke='%23c9f26c' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -54,6 +54,8 @@
     <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
     <symbol id="icon-play" viewBox="0 0 24 24"><path d="m7 4 13 8L7 20V4Z"/></symbol>
     <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></symbol>
   </svg>
 
   <!-- =========================================================
@@ -64,10 +66,7 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </span>
-          <span class="brand-word">monte<span>wallet</span></span>
+          <img src="logo.png" alt="Monte Wallet" class="brand-logo" />
         </a>
 
         <nav class="site-nav" aria-label="Main navigation">
@@ -77,6 +76,10 @@
         </nav>
 
         <div class="header-actions">
+          <button class="icon-btn theme-toggle-btn" type="button" data-theme-toggle aria-label="Toggle dark and light theme" title="Toggle theme">
+            <svg class="icon icon-sun"><use href="#icon-sun"></use></svg>
+            <svg class="icon icon-moon"><use href="#icon-moon"></use></svg>
+          </button>
           <button class="btn btn-ghost" type="button" data-open-auth="login">Log in</button>
           <button class="btn btn-dark" type="button" data-open-auth="signup">Create account</button>
         </div>
@@ -87,10 +90,10 @@
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="eyebrow-pill"><span class="pulse-dot"></span> A friendly wallet demo, saved in your browser</span>
+            <span class="eyebrow-pill"><span class="pulse-dot"></span> Your everyday personal wallet</span>
             <h1>One calm place for your <span class="highlight">everyday money.</span></h1>
             <p class="hero-text">
-              Track your balance, pay bills on time, grow locked savings and keep every receipt.
+              Track your balance, pay bills on time, grow locked savings and download PDF receipts.
               Monte Wallet makes money feel a little simpler.
             </p>
             <div class="hero-actions">
@@ -101,8 +104,8 @@
               <button class="btn btn-outline btn-lg" type="button" data-open-auth="login">I already have an account</button>
             </div>
             <div class="hero-trust">
-              <span><svg class="icon"><use href="#icon-check"></use></svg> No bank login needed</span>
-              <span><svg class="icon"><use href="#icon-check"></use></svg> Data stays on this device</span>
+              <span><svg class="icon"><use href="#icon-check"></use></svg> Starts clean at KES 0.00</span>
+              <span><svg class="icon"><use href="#icon-check"></use></svg> Downloadable PDF receipts</span>
             </div>
           </div>
 
@@ -116,7 +119,7 @@
                 <span class="mock-chip">KES</span>
               </div>
               <p class="mock-label">Available balance</p>
-              <p class="mock-balance">27,500<span>.00</span></p>
+              <p class="mock-balance">0<span>.00</span></p>
               <div class="mock-actions">
                 <span><svg class="icon"><use href="#icon-plus"></use></svg> Add</span>
                 <span><svg class="icon"><use href="#icon-arrow-up"></use></svg> Send</span>
@@ -126,7 +129,7 @@
 
             <div class="mock-float mock-receive">
               <span class="mock-float-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
-              <span><strong>+ KES 4,500</strong><small>from Loggy3</small></span>
+              <span><strong>Instant deposits</strong><small>M-Pesa, PayPal &amp; Bank</small></span>
               <span class="mock-check"><svg class="icon"><use href="#icon-check"></use></svg></span>
             </div>
 
@@ -138,7 +141,7 @@
 
             <div class="mock-float mock-goal">
               <span class="mock-float-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
-              <span><strong>Emergency fund</strong><small>72% locked away</small></span>
+              <span><strong>Locked savings</strong><small>Goal-based vaults</small></span>
             </div>
           </div>
         </div>
@@ -171,9 +174,9 @@
               <h3>Everything in one balance</h3>
               <p>See your available money, bills budget and locked savings without opening five different apps.</p>
               <div class="mini-balance-demo">
-                <div><span>Available</span><strong>KES 27,500</strong></div>
-                <div><span>Bills</span><strong>KES 5,300</strong></div>
-                <div><span>Savings</span><strong>KES 2,000</strong></div>
+                <div><span>Available</span><strong>KES 0.00</strong></div>
+                <div><span>Bills</span><strong>KES 0.00</strong></div>
+                <div><span>Savings</span><strong>KES 0.00</strong></div>
               </div>
             </article>
 
@@ -204,10 +207,10 @@
             <article class="feature-card feature-card-wide">
               <div class="feature-icon dark"><svg class="icon"><use href="#icon-download"></use></svg></div>
               <div>
-                <h3>Receipts for everything</h3>
-                <p>Open any transaction, then print it or download a clean receipt for your records.</p>
+                <h3>PDF receipts for everything</h3>
+                <p>Browse your Receipts section, print any transaction, or download a clean PDF receipt for your records.</p>
               </div>
-              <span class="receipt-sample">MW · RECEIPT<br /><strong>KES 4,500.00</strong><br /><small>Completed</small></span>
+              <span class="receipt-sample">MW · PDF RECEIPT<br /><strong>Instant export</strong><br /><small>Verified</small></span>
             </article>
           </div>
         </div>
@@ -254,26 +257,26 @@
       <section class="security-section section" id="security">
         <div class="container security-card">
           <div class="security-copy">
-            <span class="kicker light">Built for learning</span>
-            <h2>Your wallet lives in your browser.</h2>
+            <span class="kicker light">Built for privacy</span>
+            <h2>Protected accounts, cloud synced.</h2>
             <p>
-              This version is a front-end demo. It uses <strong>localStorage</strong> so your wallet survives a page refresh.
-              That makes it safe to experiment — and easy to connect to a real backend later.
+              Your Monte Wallet starts cleanly at <strong>KES 0.00</strong> and syncs securely to our backend with
+              hashed passwords and transaction PIN protection.
             </p>
             <ul class="check-list">
-              <li><svg class="icon"><use href="#icon-check"></use></svg> No real money moves</li>
-              <li><svg class="icon"><use href="#icon-check"></use></svg> No bank credentials requested</li>
-              <li><svg class="icon"><use href="#icon-check"></use></svg> PIN is hashed before it is saved</li>
-              <li><svg class="icon"><use href="#icon-check"></use></svg> Receipts can be printed or downloaded</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> Sign up with Google or email</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> Password &amp; 4-digit PIN protection</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> Cloud-synced via Render + Supabase</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> Downloadable PDF receipts</li>
             </ul>
           </div>
           <div class="security-visual" aria-hidden="true">
             <div class="shield-ring">
               <svg class="icon"><use href="#icon-shield"></use></svg>
             </div>
-            <span class="security-chip chip-one">localStorage</span>
-            <span class="security-chip chip-two">Demo mode</span>
-            <span class="security-chip chip-three">No API keys</span>
+            <span class="security-chip chip-one">Cloud sync</span>
+            <span class="security-chip chip-two">PDF receipts</span>
+            <span class="security-chip chip-three">PIN protected</span>
           </div>
         </div>
       </section>
@@ -283,11 +286,11 @@
           <div>
             <span class="kicker">Ready when you are</span>
             <h2>Give your money a calmer home.</h2>
-            <p>Create a wallet in under a minute. The demo account is there if you just want a look around.</p>
+            <p>Create your Monte Wallet in under a minute and start tracking from zero.</p>
           </div>
           <div class="cta-actions">
             <button class="btn btn-lime btn-lg" type="button" data-open-auth="signup">Create account</button>
-            <button class="btn btn-dark-outline btn-lg" type="button" id="landing-demo-btn">Try the demo</button>
+            <button class="btn btn-dark-outline btn-lg" type="button" data-open-auth="login">Log in</button>
           </div>
         </div>
       </section>
@@ -297,19 +300,16 @@
       <div class="container footer-inner">
         <div>
           <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
-            <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="brand-word">monte<span>wallet</span></span>
+            <img src="logo.png" alt="Monte Wallet" class="brand-logo" />
           </a>
-          <p>A beginner-friendly wallet project built with HTML, CSS and JavaScript.</p>
+          <p>Your everyday money, bills, savings and PDF receipts in one calm place.</p>
         </div>
         <div class="footer-links">
           <a href="#features">Features</a>
           <a href="#how-it-works">How it works</a>
           <a href="#security">Security</a>
         </div>
-        <p class="footer-note">Demo only · No real money is moved.</p>
+        <p class="footer-note">Monte Wallet · Secure personal wallet.</p>
       </div>
     </footer>
   </div>
@@ -320,10 +320,7 @@
   <div id="app-shell" class="app-shell" hidden>
     <aside class="sidebar">
       <a class="brand brand-light sidebar-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </span>
-        <span class="brand-word">monte<span>wallet</span></span>
+        <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-sidebar" />
       </a>
 
       <p class="side-label">Workspace</p>
@@ -338,12 +335,16 @@
           <span>Activity</span>
         </button>
         <button class="nav-item" type="button" data-view="bills">
-          <svg class="icon"><use href="#icon-receipt"></use></svg>
+          <svg class="icon"><use href="#icon-calendar"></use></svg>
           <span>Bills &amp; budget</span>
         </button>
         <button class="nav-item" type="button" data-view="savings">
           <svg class="icon"><use href="#icon-target"></use></svg>
           <span>Savings</span>
+        </button>
+        <button class="nav-item" type="button" data-view="receipts">
+          <svg class="icon"><use href="#icon-receipt"></use></svg>
+          <span>Receipts</span>
         </button>
         <button class="nav-item" type="button" data-view="settings">
           <svg class="icon"><use href="#icon-settings"></use></svg>
@@ -356,8 +357,8 @@
       <div class="side-tip">
         <span class="side-tip-icon"><svg class="icon"><use href="#icon-shield"></use></svg></span>
         <div>
-          <strong>Saved locally</strong>
-          <p>This demo keeps your wallet in this browser.</p>
+          <strong>Cloud synced</strong>
+          <p>Protected by password &amp; PIN.</p>
         </div>
       </div>
 
@@ -376,10 +377,7 @@
     <div class="app-main">
       <header class="topbar">
         <a class="brand brand-dark mobile-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </span>
-          <span class="brand-word">monte<span>wallet</span></span>
+          <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-mobile" />
         </a>
 
         <div class="topbar-copy">
@@ -389,7 +387,11 @@
         </div>
 
         <div class="topbar-actions">
-          <span class="sync-chip"><span class="sync-dot"></span> Saved on this device</span>
+          <span class="sync-chip" id="top-sync-chip"><span class="sync-dot"></span> Cloud sync</span>
+          <button class="icon-btn theme-toggle-btn" type="button" data-theme-toggle aria-label="Toggle dark and light theme" title="Toggle theme">
+            <svg class="icon icon-sun"><use href="#icon-sun"></use></svg>
+            <svg class="icon icon-moon"><use href="#icon-moon"></use></svg>
+          </button>
           <button class="icon-btn" type="button" id="top-receive-btn" aria-label="Receive money" title="Receive money">
             <svg class="icon"><use href="#icon-arrow-down"></use></svg>
           </button>
@@ -596,6 +598,31 @@
           </section>
 
           <!-- SETTINGS -->
+          <!-- RECEIPTS -->
+          <section class="view" id="view-receipts" hidden>
+            <div class="view-intro">
+              <div>
+                <span class="kicker">Verified records</span>
+                <h2>Transaction receipts</h2>
+                <p>Preview, print, or download official PDF receipts for every transaction.</p>
+              </div>
+            </div>
+
+            <section class="panel">
+              <div class="panel-heading compact receipts-toolbar">
+                <div>
+                  <span class="panel-kicker">PDF downloads</span>
+                  <h2 id="receipts-count-heading">0 receipts</h2>
+                </div>
+                <label class="field receipts-search-field">
+                  <input type="search" id="receipts-search" placeholder="Search by reference, title or method..." />
+                </label>
+              </div>
+              <div class="receipts-grid" id="receipts-list"></div>
+            </section>
+          </section>
+
+          <!-- SETTINGS -->
           <section class="view" id="view-settings" hidden>
             <div class="view-intro">
               <div>
@@ -623,6 +650,27 @@
                     <span>Email address</span>
                     <input type="email" id="profile-email" autocomplete="email" maxlength="120" required />
                   </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Country</span>
+                      <select id="profile-country">
+                        <option value="Kenya">Kenya (+254)</option>
+                        <option value="Uganda">Uganda (+256)</option>
+                        <option value="Tanzania">Tanzania (+255)</option>
+                        <option value="Rwanda">Rwanda (+250)</option>
+                        <option value="Nigeria">Nigeria (+234)</option>
+                        <option value="South Africa">South Africa (+27)</option>
+                        <option value="Ghana">Ghana (+233)</option>
+                        <option value="United Kingdom">United Kingdom (+44)</option>
+                        <option value="United States">United States (+1)</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>Phone number</span>
+                      <input type="tel" id="profile-phone" autocomplete="tel" maxlength="30" placeholder="e.g. +254 712 345 678" />
+                    </label>
+                  </div>
                   <p class="form-hint">Member since <span id="profile-since">today</span></p>
                   <p class="form-error" id="profile-error" role="alert" hidden></p>
                   <button class="btn btn-dark" type="submit">Save profile</button>
@@ -705,6 +753,15 @@
                     <span class="switch-track" aria-hidden="true"></span>
                   </label>
 
+                  <label class="switch-row">
+                    <span>
+                      <strong>Dark theme</strong>
+                      <small>Switch between dark and light appearance.</small>
+                    </span>
+                    <input type="checkbox" id="theme-toggle-switch" />
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </label>
+
                   <p class="form-error" id="prefs-error" role="alert" hidden></p>
                   <button class="btn btn-dark" type="submit">Save settings</button>
                 </form>
@@ -732,10 +789,7 @@
     </button>
 
     <div class="auth-brand">
-      <span class="brand-mark brand-mark-dark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </span>
-      <span class="brand-word">monte<span>wallet</span></span>
+      <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-auth" />
     </div>
 
     <h2 id="auth-title">Welcome back.</h2>
@@ -744,6 +798,24 @@
     <div class="auth-tabs" role="tablist" aria-label="Account access">
       <button class="auth-tab is-active" type="button" role="tab" data-auth-mode="login" aria-selected="true">Log in</button>
       <button class="auth-tab" type="button" role="tab" data-auth-mode="signup" aria-selected="false">Create account</button>
+    </div>
+
+    <div id="google-signup-wrap" hidden>
+      <button class="btn btn-google btn-full" type="button" id="google-signup-btn">
+        <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.1A12 12 0 0 0 12 24Z"/>
+          <path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.1Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.1c.95-2.85 3.6-4.97 6.72-4.97Z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+      <div class="auth-divider"><span>or sign up with email</span></div>
+    </div>
+
+    <div class="google-banner" id="google-signup-banner" hidden>
+      <strong>Google account connected</strong>
+      <p id="google-signup-banner-text">Set your login password, 4-digit PIN, phone number and country to finish creating your wallet.</p>
     </div>
 
     <form id="auth-form" class="stack-form" novalidate>
@@ -757,24 +829,45 @@
         <input type="email" id="auth-email" autocomplete="email" maxlength="120" placeholder="you@example.com" required />
       </label>
 
-      <label class="field">
-        <span>4-digit transaction PIN</span>
-        <input type="password" id="auth-pin" inputmode="numeric" autocomplete="current-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
+      <div class="field-row" id="auth-country-phone-row" hidden>
+        <label class="field">
+          <span>Country</span>
+          <select id="auth-country">
+            <option value="Kenya">Kenya (+254)</option>
+            <option value="Uganda">Uganda (+256)</option>
+            <option value="Tanzania">Tanzania (+255)</option>
+            <option value="Rwanda">Rwanda (+250)</option>
+            <option value="Nigeria">Nigeria (+234)</option>
+            <option value="South Africa">South Africa (+27)</option>
+            <option value="Ghana">Ghana (+233)</option>
+            <option value="United Kingdom">United Kingdom (+44)</option>
+            <option value="United States">United States (+1)</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Phone number</span>
+          <input type="tel" id="auth-phone" autocomplete="tel" maxlength="30" placeholder="e.g. 0712 345 678" />
+        </label>
+      </div>
+
+      <label class="field" id="auth-password-row">
+        <span>Password</span>
+        <input type="password" id="auth-password" autocomplete="current-password" minlength="6" maxlength="100" placeholder="At least 6 characters" required />
       </label>
 
-      <p class="form-hint" id="auth-pin-hint">The PIN you chose when you created your wallet.</p>
+      <label class="field" id="auth-pin-row" hidden>
+        <span>4-digit transaction PIN</span>
+        <input type="password" id="auth-pin" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••" />
+      </label>
+
+      <p class="form-hint" id="auth-pin-hint">Enter your account email and password to log in.</p>
       <p class="form-error" id="auth-error" role="alert" hidden></p>
 
       <button class="btn btn-primary btn-full" type="submit" id="auth-submit">Log in</button>
     </form>
 
-    <div class="auth-divider"><span>or</span></div>
-
-    <button class="btn btn-outline btn-full" type="button" id="demo-login-btn">
-      <svg class="icon"><use href="#icon-spark"></use></svg> Explore the demo account
-    </button>
-
-    <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Demo only. Your data stays in this browser.</p>
+    <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Protected with hashed passwords, PIN &amp; cloud sync.</p>
   </dialog>
 
   <!-- =========================================================
@@ -1123,7 +1216,7 @@
 
     <div class="receipt-actions">
       <button class="btn btn-outline" type="button" id="download-receipt">
-        <svg class="icon"><use href="#icon-download"></use></svg> Download
+        <svg class="icon"><use href="#icon-download"></use></svg> Download PDF
       </button>
       <button class="btn btn-dark" type="button" id="print-receipt">
         <svg class="icon"><use href="#icon-print"></use></svg> Print

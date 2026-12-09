@@ -60,13 +60,18 @@ async function supabaseRest(relativePath, options = {}) {
 
 function rowToUser(row) {
   if (!row) return null;
+  const wallet = row.wallet || {};
   return {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
+    phone: row.phone || wallet._meta?.phone || "",
+    country: row.country || wallet._meta?.country || "Kenya",
+    authProvider: row.auth_provider || wallet._meta?.authProvider || "email",
+    passwordHash: row.password_hash || wallet._meta?.passwordHash || "",
     pinHash: row.pin_hash,
     createdAt: row.created_at,
-    wallet: row.wallet || {}
+    wallet
   };
 }
 
@@ -126,12 +131,22 @@ export async function saveUser(user, previousEmail = null) {
         );
       }
 
+      const walletWithMeta = {
+        ...(user.wallet || {}),
+        _meta: {
+          phone: user.phone || "",
+          country: user.country || "Kenya",
+          authProvider: user.authProvider || "email",
+          passwordHash: user.passwordHash || ""
+        }
+      };
+
       const payload = {
         email: key,
         id: user.id,
         full_name: user.fullName,
         pin_hash: user.pinHash,
-        wallet: user.wallet || {},
+        wallet: walletWithMeta,
         created_at: user.createdAt || new Date().toISOString(),
         updated_at: new Date().toISOString()
       };

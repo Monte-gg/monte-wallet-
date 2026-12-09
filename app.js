@@ -17,15 +17,18 @@
     window.MONTE_WALLET_API_URL || "https://monte-wallet-api.onrender.com"
   ).replace(/\/+$/, "");
 
+  const SUPABASE_URL = "https://zffoozoifgmgplukzxzd.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY =
+    "sb_publishable_ZIi8Hol_U8AMTrrRdgAJdw_CxUiMNpa";
+
   window.MONTE_WALLET_API_URL = API_BASE_URL;
 
   const STORAGE = {
     users: "monteWallet.users.v1",
     session: "monteWallet.session.v1",
-    token: "monteWallet.token.v1"
+    token: "monteWallet.token.v1",
+    theme: "monteWallet.theme.v1"
   };
-
-  const DEMO_EMAIL = "demo@monte.app";
 
   const CURRENCIES = {
     KES: { rate: 1, label: "KES" },
@@ -82,6 +85,11 @@
       title: "Locked savings",
       subtitle: "Keep goals separate from your everyday spending money."
     },
+    receipts: {
+      eyebrow: "Receipts",
+      title: "Transaction receipts",
+      subtitle: "View, print, or download PDF receipts for every transaction."
+    },
     settings: {
       eyebrow: "Settings",
       title: "Account & settings",
@@ -105,9 +113,12 @@
     activeView: "overview",
     authMode: "login",
     activityFilter: "all",
+    receiptsQuery: "",
     selectedReceiptId: null,
     depositTimer: null,
     syncTimer: null,
+    googleSignup: null,
+    theme: "light",
     backend: {
       url: API_BASE_URL,
       online: false,
@@ -426,18 +437,21 @@
   }
 
   function scheduleBackendSync() {
-    if (!state.user || state.user.email.toLowerCase() === DEMO_EMAIL) return;
+    if (!state.user) return;
     if (state.syncTimer) {
       window.clearTimeout(state.syncTimer);
     }
     state.syncTimer = window.setTimeout(async () => {
       state.syncTimer = null;
-      if (!state.user || state.user.email.toLowerCase() === DEMO_EMAIL) return;
+      if (!state.user) return;
       const syncRes = await apiFetch("/api/wallet/sync", {
         method: "PUT",
         body: {
           email: state.user.email,
           fullName: state.user.fullName,
+          phone: state.user.phone || "",
+          country: state.user.country || "Kenya",
+          passwordHash: state.user.passwordHash || "",
           pinHash: state.user.pinHash,
           wallet: state.user.wallet
         },
@@ -447,6 +461,96 @@
         saveAuthToken(syncRes.data.token);
       }
     }, 800);
+  }
+
+  /* ---------- 4c. Theme (Light / Dark) ---------- */
+
+  function applyTheme(theme) {
+    const resolved = theme === "dark" ? "dark" : "light";
+    state.theme = resolved;
+    document.documentElement.setAttribute("data-theme", resolved);
+    try {
+      localStorage.setItem(STORAGE.theme, resolved);
+    } catch {
+      // Ignore storage errors.
+    }
+    const themeSwitch = $("#theme-toggle-switch");
+    if (themeSwitch) themeSwitch.checked = resolved === "dark";
+    const metaTheme = $('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", resolved === "dark" ? "#0c1512" : "#0d3b2e");
+  }
+
+  function initTheme() {
+    let saved = "";
+    try {
+      saved = localStorage.getItem(STORAGE.theme) || "";
+    } catch {
+      saved = "";
+    }
+    if (saved === "dark" || saved === "light") {
+      applyTheme(saved);
+    } else {
+      const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+      applyTheme(prefersDark ? "dark" : "light");
+    }
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+  }
+
+  /* ---------- 4d. Google OAuth (Sign-up only) ---------- */
+
+  function startGoogleSignup() {
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    const url = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(
+      redirectTo
+    )}`;
+    window.location.href = url;
+  }
+
+  async function handleGoogleOAuthCallback() {
+    const hash = window.location.hash || "";
+    if (!hash.includes("access_token=")) return;
+
+    const params = new URLSearchParams(hash.replace(/^#/, ""));
+    const accessToken = params.get("access_token");
+    if (!accessToken) return;
+
+    // Clean OAuth tokens out of the address bar immediately.
+    window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
+
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${accessToken}`
+        }
+      });
+      if (!res.ok) throw new Error("Could not read Google account details.");
+      const googleUser = await res.json();
+      const email = String(googleUser?.email || "").trim().toLowerCase();
+      const meta = googleUser?.user_metadata || {};
+      const fullName = String(
+        meta.full_name || meta.name || (email ? email.split("@")[0] : "")
+      ).trim();
+
+      if (!email) throw new Error("Google did not return an email address.");
+
+      state.googleSignup = { email, fullName };
+      openAuth("signup");
+      $("#auth-name").value = fullName;
+      $("#auth-email").value = email;
+      $("#auth-email").readOnly = true;
+      $("#google-signup-wrap").hidden = true;
+      $("#google-signup-banner").hidden = false;
+      $("#google-signup-banner-text").textContent =
+        `Signed in with Google as ${email}. Now enter your password, 4-digit PIN, phone number and country to finish creating your account.`;
+      $("#auth-phone")?.focus();
+    } catch (error) {
+      console.error("Google OAuth callback error:", error);
+      showToast("Google sign-up incomplete", "Please try again or sign up with email.", "error");
+    }
   }
 
   async function hashPin(pin) {
@@ -467,14 +571,32 @@
     return `fallback-${hash.toString(16)}`;
   }
 
+  async function hashPassword(password) {
+    const text = `monte-wallet-pw-v1:${password}`;
+    if (window.crypto?.subtle) {
+      const bytes = new TextEncoder().encode(text);
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    let hash = 0;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = (hash * 31 + text.charCodeAt(index)) >>> 0;
+    }
+    return `fallback-pw-${hash.toString(16)}`;
+  }
+
   /* ---------- 5. App start-up ---------- */
 
   document.addEventListener("DOMContentLoaded", init);
 
   function init() {
+    initTheme();
     bindStaticEvents();
     restoreSession();
     checkBackendHealth();
+    handleGoogleOAuthCallback();
 
     // Check once a minute in case a bill becomes due while the app is open.
     window.setInterval(() => {
@@ -550,6 +672,7 @@
     if (view === "activity") renderActivity();
     if (view === "bills") renderBills();
     if (view === "savings") renderSavings();
+    if (view === "receipts") renderReceipts();
     if (view === "overview") renderOverview();
 
     if (options.scroll !== false) {
@@ -578,6 +701,7 @@
     renderActivity();
     renderBills();
     renderSavings();
+    renderReceipts();
     renderSettings();
     renderLowBalance();
     renderTopbar();
@@ -1000,6 +1124,76 @@
       .join("");
   }
 
+  /* ---------- 11b. Receipts view ---------- */
+
+  function renderReceipts() {
+    const container = $("#receipts-list");
+    const countHeading = $("#receipts-count-heading");
+    if (!container || !state.user) return;
+
+    const all = state.user.wallet.transactions || [];
+    const query = (state.receiptsQuery || "").trim().toLowerCase();
+    const filtered = query
+      ? all.filter((tx) =>
+          [tx.reference, tx.title, tx.method, tx.note, TYPE_LABELS[tx.type]]
+            .filter(Boolean)
+            .some((field) => String(field).toLowerCase().includes(query))
+        )
+      : all;
+
+    if (countHeading) {
+      countHeading.textContent = `${filtered.length} ${filtered.length === 1 ? "receipt" : "receipts"}`;
+    }
+
+    if (!filtered.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">${icon("receipt")}</div>
+          <h3>${query ? "No matching receipts" : "No receipts yet"}</h3>
+          <p>${
+            query
+              ? "Try a different reference number, title, or payment method."
+              : "Every deposit, withdrawal, bill payment and transfer automatically creates a downloadable PDF receipt here."
+          }</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = filtered
+      .map((tx) => {
+        const direction = tx.direction || "internal";
+        const sign = direction === "in" ? "+" : direction === "out" ? "−" : "";
+        const amountClass = direction === "in" ? "is-in" : direction === "out" ? "is-out" : "";
+
+        return `
+          <article class="receipt-card">
+            <div class="receipt-card-top">
+              <div>
+                <div class="receipt-card-title">${escapeHtml(tx.title)}</div>
+                <span class="receipt-card-ref">${escapeHtml(tx.reference)}</span>
+              </div>
+              <span class="receipt-card-amount ${amountClass}">${sign}${formatMoney(tx.amount)}</span>
+            </div>
+            <div class="receipt-card-meta">
+              <span>${escapeHtml(formatDateTime(tx.date))}</span>
+              <span>${escapeHtml(tx.method || "Monte Wallet")}</span>
+              <span>${escapeHtml(tx.status || "Completed")}</span>
+            </div>
+            <div class="receipt-card-actions">
+              <button class="btn btn-soft btn-small" type="button" data-open-receipt="${escapeHtml(tx.id)}">
+                ${icon("eye")} Preview
+              </button>
+              <button class="btn btn-dark btn-small" type="button" data-receipt-pdf="${escapeHtml(tx.id)}">
+                ${icon("download")} Download PDF
+              </button>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
   /* ---------- 12. Settings ---------- */
 
   function renderSettings() {
@@ -1008,12 +1202,16 @@
 
     setIfIdle("#profile-name", user.fullName);
     setIfIdle("#profile-email", user.email);
+    setIfIdle("#profile-country", user.country || "Kenya");
+    setIfIdle("#profile-phone", user.phone || "");
     $("#profile-since").textContent = formatShortDate(user.createdAt);
     $("#profile-avatar").textContent = initials(user.fullName);
 
     setIfIdle("#currency-select", wallet.currency || "KES");
     setIfIdle("#low-balance-input", wallet.lowBalanceThreshold ?? 500);
     $("#alerts-toggle").checked = Boolean(wallet.alertsEnabled);
+    const themeSwitch = $("#theme-toggle-switch");
+    if (themeSwitch) themeSwitch.checked = state.theme === "dark";
 
     renderMethods();
     updateBackendStatusUI();
@@ -1268,8 +1466,26 @@
     $("#download-receipt").addEventListener("click", downloadReceipt);
     $("#print-receipt").addEventListener("click", () => window.print());
 
-    $("#demo-login-btn").addEventListener("click", () => demoLogin());
-    $("#landing-demo-btn").addEventListener("click", () => demoLogin());
+    $("#google-signup-btn")?.addEventListener("click", startGoogleSignup);
+
+    $$("[data-theme-toggle]").forEach((btn) => {
+      btn.addEventListener("click", toggleTheme);
+    });
+    $("#theme-toggle-switch")?.addEventListener("change", (event) => {
+      applyTheme(event.target.checked ? "dark" : "light");
+    });
+
+    $("#receipts-search")?.addEventListener("input", (event) => {
+      state.receiptsQuery = event.target.value || "";
+      renderReceipts();
+    });
+
+    document.addEventListener("click", (event) => {
+      const pdfBtn = event.target.closest("[data-receipt-pdf]");
+      if (pdfBtn) {
+        downloadReceiptById(pdfBtn.dataset.receiptPdf);
+      }
+    });
 
     // Auth tabs.
     $$(".auth-tab").forEach((tab) => {
@@ -1449,8 +1665,12 @@
   /* ---------- 15. Authentication ---------- */
 
   function openAuth(mode = "login") {
-    setAuthMode(mode);
     $("#auth-form").reset();
+    if (mode !== "signup") {
+      state.googleSignup = null;
+    }
+    $("#auth-email").readOnly = false;
+    setAuthMode(mode);
     clearFormError("auth-error");
     $("#auth-submit").disabled = false;
     openDialog("auth-dialog");
@@ -1459,6 +1679,12 @@
   function setAuthMode(mode) {
     state.authMode = mode === "signup" ? "signup" : "login";
     const isSignup = state.authMode === "signup";
+    const isGooglePending = Boolean(isSignup && state.googleSignup);
+
+    if (!isSignup) {
+      state.googleSignup = null;
+      $("#auth-email").readOnly = false;
+    }
 
     $$(".auth-tab").forEach((tab) => {
       const active = tab.dataset.authMode === state.authMode;
@@ -1466,15 +1692,26 @@
       tab.setAttribute("aria-selected", String(active));
     });
 
+    $("#google-signup-wrap").hidden = !isSignup || isGooglePending;
+    $("#google-signup-banner").hidden = !isGooglePending;
     $("#auth-name-row").hidden = !isSignup;
-    $("#auth-title").textContent = isSignup ? "Create your wallet." : "Welcome back.";
-    $("#auth-subtitle").textContent = isSignup
-      ? "A name, an email and a 4-digit PIN. That is all you need."
-      : "Log in to pick up where you left off.";
+    $("#auth-country-phone-row").hidden = !isSignup;
+    $("#auth-pin-row").hidden = !isSignup;
+    $("#auth-password").autocomplete = isSignup ? "new-password" : "current-password";
+    $("#auth-title").textContent = isGooglePending
+      ? "Complete your account."
+      : isSignup
+      ? "Create your wallet."
+      : "Welcome back.";
+    $("#auth-subtitle").textContent = isGooglePending
+      ? "Choose your login password, 4-digit PIN, phone number and country."
+      : isSignup
+      ? "Sign up with Google or email. Your wallet starts cleanly at KES 0.00."
+      : "Log in with your email and password to pick up where you left off.";
     $("#auth-submit").textContent = isSignup ? "Create my wallet" : "Log in";
     $("#auth-pin-hint").textContent = isSignup
-      ? "You will use this PIN to approve withdrawals and change settings."
-      : "The PIN you chose when you created your wallet.";
+      ? "Use your password to log in and your 4-digit PIN to approve withdrawals."
+      : "Enter the email and password you chose when creating your wallet.";
     clearFormError("auth-error");
   }
 
@@ -1485,6 +1722,9 @@
     const isSignup = state.authMode === "signup";
     const name = $("#auth-name").value.trim();
     const email = $("#auth-email").value.trim().toLowerCase();
+    const country = $("#auth-country")?.value || "Kenya";
+    const phone = $("#auth-phone")?.value.trim() || "";
+    const password = $("#auth-password").value;
     const pin = $("#auth-pin").value.trim();
     const submit = $("#auth-submit");
 
@@ -1496,13 +1736,21 @@
       setFormError("auth-error", "Please enter a valid email address.");
       return;
     }
-    if (!isPin(pin)) {
+    if (isSignup && phone.replace(/\D/g, "").length < 7) {
+      setFormError("auth-error", "Please enter a valid phone number.");
+      return;
+    }
+    if (!password || password.length < 6) {
+      setFormError("auth-error", "Password must be at least 6 characters.");
+      return;
+    }
+    if (isSignup && !isPin(pin)) {
       setFormError("auth-error", "Your transaction PIN must be exactly 4 digits.");
       return;
     }
 
     submit.disabled = true;
-    submit.textContent = isSignup ? "Creating wallet..." : "Checking PIN...";
+    submit.textContent = isSignup ? "Creating wallet..." : "Logging in...";
 
     try {
       const users = loadUsers();
@@ -1524,10 +1772,16 @@
           return;
         }
 
+        const passwordHash = await hashPassword(password);
         const pinHash = await hashPin(pin);
+        const authProvider = state.googleSignup ? "google" : "email";
         let user = createUser({
           fullName: name,
           email,
+          phone,
+          country,
+          authProvider,
+          passwordHash,
           pinHash
         });
 
@@ -1536,6 +1790,10 @@
           body: {
             fullName: name,
             email,
+            phone,
+            country,
+            authProvider,
+            passwordHash,
             pinHash,
             wallet: user.wallet
           },
@@ -1553,13 +1811,14 @@
           if (remoteSignup.data.token) saveAuthToken(remoteSignup.data.token);
         }
 
-        // Non-blocking welcome email via the configured Render backend
         apiFetch("/api/emails/welcome", {
           method: "POST",
           body: { email, name },
           timeoutMs: 8_000
         });
 
+        state.googleSignup = null;
+        $("#auth-email").readOnly = false;
         users[email] = user;
         writeUsers(users);
         state.user = user;
@@ -1568,11 +1827,12 @@
         showApp();
         showToast("Wallet created", `Welcome to Monte Wallet, ${firstName(name)}.`, "success");
       } else {
-        const pinHash = await hashPin(pin);
+        const passwordHash = await hashPassword(password);
+        const legacyPinHash = isPin(password) ? await hashPin(password) : "";
 
         const remoteLogin = await apiFetch("/api/wallet/login", {
           method: "POST",
-          body: { email, pinHash },
+          body: { email, passwordHash, ...(legacyPinHash ? { pinHash: legacyPinHash } : {}) },
           timeoutMs: 8_000
         });
         if (remoteLogin.ok && remoteLogin.data?.user) {
@@ -1590,7 +1850,7 @@
         if (remoteLogin.status === 401 || remoteLogin.status === 403) {
           setFormError(
             "auth-error",
-            remoteLogin.data?.error || "That PIN is not correct. Please try again."
+            remoteLogin.data?.error || "Incorrect password. Please try again."
           );
           return;
         }
@@ -1600,8 +1860,13 @@
           return;
         }
 
-        if (pinHash !== existing.pinHash) {
-          setFormError("auth-error", "That PIN is not correct. Please try again.");
+        if (existing.passwordHash) {
+          if (passwordHash !== existing.passwordHash) {
+            setFormError("auth-error", "Incorrect password. Please try again.");
+            return;
+          }
+        } else if (!legacyPinHash || legacyPinHash !== existing.pinHash) {
+          setFormError("auth-error", "Incorrect password. Please try again.");
           return;
         }
 
@@ -1620,11 +1885,23 @@
     }
   }
 
-  function createUser({ fullName, email, pinHash }) {
+  function createUser({
+    fullName,
+    email,
+    phone = "",
+    country = "Kenya",
+    authProvider = "email",
+    passwordHash = "",
+    pinHash
+  }) {
     return {
       id: uid("user"),
       fullName,
       email,
+      phone,
+      country,
+      authProvider,
+      passwordHash,
       pinHash,
       createdAt: new Date().toISOString(),
       wallet: {
@@ -1637,229 +1914,6 @@
         bills: [],
         goals: [],
         transactions: []
-      }
-    };
-  }
-
-  async function demoLogin() {
-    const buttons = [$("#demo-login-btn"), $("#landing-demo-btn")].filter(Boolean);
-    buttons.forEach((button) => {
-      button.disabled = true;
-    });
-
-    try {
-      const users = loadUsers();
-      let user = users[DEMO_EMAIL];
-
-      if (!user) {
-        user = await buildDemoUser();
-        users[DEMO_EMAIL] = user;
-        writeUsers(users);
-      }
-
-      state.user = user;
-      saveSession(DEMO_EMAIL);
-      $("#auth-dialog").close();
-      showApp();
-      showToast("Demo account ready", "You are exploring Monte Wallet with sample money.", "success");
-    } catch (error) {
-      console.error(error);
-      showToast("Could not open demo", "Please refresh the page and try again.", "error");
-    } finally {
-      buttons.forEach((button) => {
-        button.disabled = false;
-      });
-    }
-  }
-
-  async function buildDemoUser() {
-    const now = new Date();
-    const dateDaysAgo = (days, hour = 10) =>
-      new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - days,
-        hour,
-        25
-      ).toISOString();
-    const currentKey = monthKey(now);
-
-    return {
-      id: uid("user"),
-      fullName: "Alex Monte",
-      email: DEMO_EMAIL,
-      pinHash: await hashPin("1234"),
-      createdAt: dateDaysAgo(64),
-      wallet: {
-        balance: 27500,
-        billsBudget: 5300,
-        currency: "KES",
-        lowBalanceThreshold: 500,
-        alertsEnabled: true,
-        methods: [
-          {
-            id: uid("method"),
-            type: "mpesa",
-            name: "M-Pesa",
-            detail: "0712 345 678",
-            isDefault: true
-          },
-          {
-            id: uid("method"),
-            type: "paypal",
-            name: "PayPal",
-            detail: "alex@monte.app",
-            isDefault: false
-          }
-        ],
-        bills: [
-          {
-            id: uid("bill"),
-            name: "KPLC electricity",
-            amount: 1200,
-            dueDay: 5,
-            active: true,
-            lastPaidMonth: currentKey
-          },
-          {
-            id: uid("bill"),
-            name: "Home internet",
-            amount: 3500,
-            dueDay: 18,
-            active: true,
-            lastPaidMonth: ""
-          },
-          {
-            id: uid("bill"),
-            name: "Streaming subscription",
-            amount: 1100,
-            dueDay: 25,
-            active: true,
-            lastPaidMonth: ""
-          }
-        ],
-        goals: [
-          {
-            id: uid("goal"),
-            name: "Emergency fund",
-            target: 30000,
-            saved: 2000,
-            createdAt: dateDaysAgo(30)
-          },
-          {
-            id: uid("goal"),
-            name: "New laptop",
-            target: 80000,
-            saved: 0,
-            createdAt: dateDaysAgo(12)
-          }
-        ],
-        transactions: [
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2001",
-            type: "receive",
-            direction: "in",
-            title: "Money received from Loggy3",
-            amount: 4500,
-            method: "Loggy3",
-            category: "Money received",
-            note: "Design gig payout",
-            status: "Completed",
-            date: dateDaysAgo(1, 15)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2002",
-            type: "budget",
-            direction: "internal",
-            title: "Moved to bills budget",
-            amount: 6500,
-            method: "Bills budget",
-            category: "Bills budget transfer",
-            note: "Monthly bills funding",
-            status: "Completed",
-            date: dateDaysAgo(2, 9)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2003",
-            type: "deposit",
-            direction: "in",
-            title: "Deposit from M-Pesa",
-            amount: 20000,
-            method: "M-Pesa",
-            category: "Deposit",
-            note: "Freelance savings top-up",
-            status: "Completed",
-            date: dateDaysAgo(3, 11)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2004",
-            type: "savings",
-            direction: "internal",
-            title: "Savings • Emergency fund",
-            amount: 2000,
-            method: "Locked savings",
-            category: "Savings transfer",
-            note: "Monthly savings",
-            status: "Completed",
-            date: dateDaysAgo(4, 18)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2005",
-            type: "bill",
-            direction: "out",
-            title: "Bill paid • KPLC electricity",
-            amount: 1200,
-            method: "Bills budget",
-            category: "Automatic bill payment",
-            note: "Paid automatically on its scheduled day.",
-            status: "Completed",
-            date: dateDaysAgo(5, 8)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2006",
-            type: "withdrawal",
-            direction: "out",
-            title: "Withdrawal to M-Pesa",
-            amount: 3000,
-            method: "M-Pesa",
-            category: "Withdrawal",
-            note: "Transport and shopping",
-            status: "Completed",
-            date: dateDaysAgo(6, 13)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2007",
-            type: "receive",
-            direction: "in",
-            title: "Money received from Brian",
-            amount: 2500,
-            method: "Friend",
-            category: "Money received",
-            note: "Shared lunch refund",
-            status: "Completed",
-            date: dateDaysAgo(8, 16)
-          },
-          {
-            id: uid("tx"),
-            reference: "MW-DEMO-2008",
-            type: "deposit",
-            direction: "in",
-            title: "Deposit from PayPal",
-            amount: 12000,
-            method: "PayPal",
-            category: "Deposit",
-            note: "Client payment",
-            status: "Completed",
-            date: dateDaysAgo(10, 12)
-          }
-        ]
       }
     };
   }
@@ -2477,6 +2531,8 @@
 
     const name = $("#profile-name").value.trim();
     const email = $("#profile-email").value.trim().toLowerCase();
+    const country = $("#profile-country")?.value || "Kenya";
+    const phone = $("#profile-phone")?.value.trim() || "";
 
     if (name.length < 2) {
       setFormError("profile-error", "Please enter your full name.");
@@ -2484,6 +2540,10 @@
     }
     if (!isEmail(email)) {
       setFormError("profile-error", "Please enter a valid email address.");
+      return;
+    }
+    if (phone && phone.replace(/\D/g, "").length < 7) {
+      setFormError("profile-error", "Please enter a valid phone number.");
       return;
     }
 
@@ -2498,6 +2558,8 @@
 
     state.user.fullName = name;
     state.user.email = email;
+    state.user.country = country;
+    state.user.phone = phone;
 
     if (oldEmail !== email) {
       delete users[oldEmail];
@@ -2631,7 +2693,7 @@
         }
       </div>
       <p class="receipt-footer">
-        Monte Wallet demo receipt · No real money was moved.<br />
+        Monte Wallet official transaction receipt.<br />
         Generated ${escapeHtml(formatDateTime(new Date().toISOString()))}.
       </p>
     `;
@@ -2639,42 +2701,123 @@
     openDialog("receipt-dialog");
   }
 
-  function downloadReceipt() {
+  function sanitizePdfText(value) {
+    return String(value ?? "")
+      .replace(/[^\x20-\x7E]/g, " ")
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)");
+  }
+
+  function buildReceiptPdfBlob(transaction, user) {
+    const direction = transaction.direction || "internal";
+    const sign = direction === "in" ? "+" : direction === "out" ? "-" : "";
+    const amountText = `${sign}${formatMoney(transaction.amount)}`;
+
+    const ops = [];
+    // Dark green header banner
+    ops.push("0.051 0.231 0.180 rg 0 742 595 100 re f");
+    // Gold accent stripe
+    ops.push("0.914 0.722 0.239 rg 0 738 595 4 re f");
+    // Header text
+    ops.push("BT /F2 22 Tf 1 1 1 rg 48 796 Td (MONTE WALLET) Tj ET");
+    ops.push("BT /F1 11 Tf 0.85 0.95 0.88 rg 48 774 Td (OFFICIAL TRANSACTION RECEIPT) Tj ET");
+    ops.push(
+      `BT /F2 11 Tf 0.79 0.95 0.42 rg 420 796 Td (${sanitizePdfText(
+        (transaction.status || "COMPLETED").toUpperCase()
+      )}) Tj ET`
+    );
+
+    // Amount highlight box
+    ops.push("0.95 0.97 0.96 rg 48 636 499 76 re f");
+    ops.push("0.82 0.88 0.85 RG 1 w 48 636 499 76 re S");
+    ops.push(
+      `BT /F1 10 Tf 0.35 0.45 0.41 rg 66 690 Td (${sanitizePdfText(
+        TYPE_LABELS[transaction.type] || "Wallet transaction"
+      )}) Tj ET`
+    );
+    ops.push(`BT /F2 24 Tf 0.07 0.14 0.12 rg 66 656 Td (${sanitizePdfText(amountText)}) Tj ET`);
+
+    // Details rows
+    const rows = [
+      ["Description", transaction.title || "-"],
+      ["Reference", transaction.reference || "-"],
+      ["Date & Time", formatDateTime(transaction.date)],
+      ["Payment Method", transaction.method || "Monte Wallet"],
+      ["Status", transaction.status || "Completed"],
+      ["Account Holder", user.fullName || "-"],
+      ["Email", user.email || "-"],
+      ["Phone", user.phone || "-"],
+      ["Country", user.country || "Kenya"],
+      ["Note", transaction.note || "-"]
+    ];
+
+    let y = 594;
+    for (const [label, val] of rows) {
+      ops.push(`BT /F1 10 Tf 0.42 0.49 0.46 rg 48 ${y} Td (${sanitizePdfText(label)}) Tj ET`);
+      ops.push(`BT /F2 10.5 Tf 0.08 0.14 0.12 rg 185 ${y} Td (${sanitizePdfText(val).slice(0, 68)}) Tj ET`);
+      ops.push(`0.90 0.91 0.89 RG 0.5 w 48 ${y - 12} m 547 ${y - 12} l S`);
+      y -= 34;
+    }
+
+    // Footer
+    ops.push(
+      `BT /F1 9 Tf 0.45 0.50 0.48 rg 48 110 Td (${sanitizePdfText(
+        `Generated by Monte Wallet on ${formatDateTime(new Date().toISOString())}`
+      )}) Tj ET`
+    );
+    ops.push(
+      "BT /F1 9 Tf 0.45 0.50 0.48 rg 48 94 Td (https://monte-gg.github.io/monte-wallet-/) Tj ET"
+    );
+
+    const stream = ops.join("\n");
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
+      "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+      `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`
+    ];
+
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+    const xrefPos = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i += 1) {
+      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+
+    return new Blob([pdf], { type: "application/pdf" });
+  }
+
+  function downloadReceiptById(transactionId) {
+    if (!state.user) return;
     const transaction = state.user.wallet.transactions.find(
-      (item) => item.id === state.selectedReceiptId
+      (item) => item.id === transactionId
     );
     if (!transaction) return;
 
-    const text = [
-      "========================================",
-      "            MONTE WALLET",
-      "          TRANSACTION RECEIPT",
-      "========================================",
-      "",
-      `Description : ${transaction.title}`,
-      `Amount      : ${formatMoney(transaction.amount)}`,
-      `Status      : ${transaction.status || "Completed"}`,
-      `Reference   : ${transaction.reference}`,
-      `Date        : ${formatDateTime(transaction.date)}`,
-      `Method      : ${transaction.method || "Monte Wallet"}`,
-      `Account     : ${state.user.fullName} (${state.user.email})`,
-      `Note        : ${transaction.note || "—"}`,
-      "",
-      "----------------------------------------",
-      "Demo receipt. No real money was moved.",
-      "========================================"
-    ].join("\n");
-
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const blob = buildReceiptPdfBlob(transaction, state.user);
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `monte-receipt-${transaction.reference}.txt`;
+    link.download = `monte-receipt-${transaction.reference}.pdf`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Receipt downloaded", "A text copy was saved to your downloads.", "success");
+    showToast("PDF receipt downloaded", `Saved monte-receipt-${transaction.reference}.pdf`, "success");
+  }
+
+  function downloadReceipt() {
+    if (!state.selectedReceiptId) return;
+    downloadReceiptById(state.selectedReceiptId);
   }
 
   /* ---------- 24. Toasts ---------- */

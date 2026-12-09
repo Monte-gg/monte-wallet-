@@ -220,6 +220,10 @@ app.post("/api/wallet/signup", async (req, res) => {
   try {
     const fullName = String(req.body?.fullName || "").trim();
     const email = normalizeEmail(req.body?.email);
+    const phone = String(req.body?.phone || "").trim();
+    const country = String(req.body?.country || "Kenya").trim();
+    const authProvider = String(req.body?.authProvider || "email").trim();
+    const passwordHash = String(req.body?.passwordHash || "").trim();
     const pinHash = String(req.body?.pinHash || "").trim();
 
     if (fullName.length < 2) {
@@ -244,6 +248,10 @@ app.post("/api/wallet/signup", async (req, res) => {
       id: `user_${crypto.randomUUID()}`,
       fullName,
       email,
+      phone,
+      country,
+      authProvider,
+      passwordHash,
       pinHash,
       createdAt: new Date().toISOString(),
       wallet: defaultWallet(req.body?.wallet)
@@ -261,10 +269,11 @@ app.post("/api/wallet/signup", async (req, res) => {
 app.post("/api/wallet/login", async (req, res) => {
   try {
     const email = normalizeEmail(req.body?.email);
+    const passwordHash = String(req.body?.passwordHash || "").trim();
     const pinHash = String(req.body?.pinHash || "").trim();
 
-    if (!EMAIL_RE.test(email) || !pinHash) {
-      return res.status(400).json({ ok: false, error: "Email and PIN are required." });
+    if (!EMAIL_RE.test(email) || (!passwordHash && !pinHash)) {
+      return res.status(400).json({ ok: false, error: "Email and password are required." });
     }
 
     const user = await getUserByEmail(email);
@@ -272,7 +281,11 @@ app.post("/api/wallet/login", async (req, res) => {
       return res.status(404).json({ ok: false, error: "No wallet found for that email." });
     }
 
-    if (!safeEqual(user.pinHash, pinHash)) {
+    if (user.passwordHash) {
+      if (!passwordHash || !safeEqual(user.passwordHash, passwordHash)) {
+        return res.status(401).json({ ok: false, error: "Incorrect password. Please try again." });
+      }
+    } else if (!pinHash || !safeEqual(user.pinHash, pinHash)) {
       return res.status(401).json({ ok: false, error: "That PIN is not correct. Please try again." });
     }
 
@@ -320,6 +333,9 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
       ...existing,
       fullName: String(req.body?.fullName || existing.fullName).trim(),
       email: nextEmail,
+      phone: req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone || "",
+      country: req.body?.country !== undefined ? String(req.body.country).trim() : existing.country || "Kenya",
+      passwordHash: req.body?.passwordHash ? String(req.body.passwordHash).trim() : existing.passwordHash || "",
       pinHash: String(req.body?.pinHash || existing.pinHash).trim(),
       wallet: defaultWallet(req.body?.wallet || existing.wallet)
     };

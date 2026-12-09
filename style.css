@@ -4094,6 +4094,234 @@ input[type="number"]::-webkit-inner-spin-button {
   }
 }
 
+/* ---------- 23b. Brand logo, Google signup, Receipts & Dark theme ---------- */
+.brand-logo {
+  height: 36px;
+  width: auto;
+  max-width: 190px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.brand-logo-sidebar {
+  height: 34px;
+  padding: 4px 10px;
+  background: rgb(255 255 255 / 94%);
+  border-radius: 12px;
+}
+
+.brand-logo-mobile {
+  height: 30px;
+}
+
+.brand-logo-auth {
+  height: 40px;
+}
+
+.theme-toggle-btn .icon-sun {
+  display: none;
+}
+
+.theme-toggle-btn .icon-moon {
+  display: block;
+}
+
+html[data-theme="dark"] .theme-toggle-btn .icon-sun {
+  display: block;
+}
+
+html[data-theme="dark"] .theme-toggle-btn .icon-moon {
+  display: none;
+}
+
+.btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--white);
+  color: var(--ink);
+  border: 1.5px solid var(--line-strong);
+  font-weight: 600;
+}
+
+.btn-google:hover {
+  background: var(--cream);
+  border-color: var(--forest-3);
+}
+
+.google-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.google-banner {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--green-soft);
+  border: 1px solid rgb(24 131 92 / 25%);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.google-banner strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--green);
+}
+
+.receipts-toolbar {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.receipts-search-field {
+  min-width: 240px;
+  flex: 1 1 240px;
+  max-width: 340px;
+}
+
+.receipts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.receipt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--cream);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.receipt-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.receipt-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.receipt-card-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.receipt-card-ref {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.receipt-card-amount {
+  font-weight: 800;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.receipt-card-amount.is-in {
+  color: var(--green);
+}
+
+.receipt-card-amount.is-out {
+  color: var(--coral);
+}
+
+.receipt-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.receipt-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.receipt-card-actions .btn {
+  flex: 1;
+}
+
+/* Dark theme overrides */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #eef4f1;
+  --ink-soft: #c5d6ce;
+  --muted: #93a79f;
+  --muted-2: #72887f;
+  --paper: #0c1512;
+  --cream: #13201b;
+  --white: #182722;
+  --line: #233730;
+  --line-strong: #2f4940;
+  --lime-soft: rgb(201 242 108 / 14%);
+  --mint: rgb(24 131 92 / 22%);
+  --coral-soft: rgb(232 105 76 / 18%);
+  --amber-soft: rgb(233 169 61 / 18%);
+  --blue-soft: rgb(75 114 232 / 20%);
+  --green-soft: rgb(24 131 92 / 22%);
+  --shadow-sm: 0 6px 20px rgb(0 0 0 / 28%);
+  --shadow-md: 0 18px 50px rgb(0 0 0 / 42%);
+  --shadow-lg: 0 30px 90px rgb(0 0 0 / 56%);
+}
+
+html[data-theme="dark"] .brand-logo {
+  padding: 4px 10px;
+  background: rgb(255 255 255 / 94%);
+  border-radius: 12px;
+}
+
+html[data-theme="dark"] .site-header,
+html[data-theme="dark"] .topbar {
+  background: rgb(12 21 18 / 86%);
+  border-bottom-color: var(--line);
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #0f1b17;
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+html[data-theme="dark"] dialog.dialog {
+  background: var(--white);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+html[data-theme="dark"] .btn-dark {
+  background: var(--lime);
+  color: #0d2b22;
+}
+
+html[data-theme="dark"] .btn-dark:hover {
+  background: var(--lime-deep);
+}
+
+html[data-theme="dark"] .receipt-paper {
+  background: #101d18;
+  border-color: var(--line-strong);
+}
+
 /* ---------- 24. Print styles ---------- */
 @media print {
   @page {

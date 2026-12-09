@@ -545,7 +545,7 @@
       $("#google-signup-wrap").hidden = true;
       $("#google-signup-banner").hidden = false;
       $("#google-signup-banner-text").textContent =
-        `Signed in with Google as ${email}. Now enter your password, 4-digit PIN, phone number and country to finish creating your account.`;
+        `Signed in with Google as ${email}. Now enter your 4-digit PIN, phone number and country to finish creating your account.`;
       $("#auth-phone")?.focus();
     } catch (error) {
       console.error("Google OAuth callback error:", error);
@@ -1696,22 +1696,21 @@
     $("#google-signup-banner").hidden = !isGooglePending;
     $("#auth-name-row").hidden = !isSignup;
     $("#auth-country-phone-row").hidden = !isSignup;
-    $("#auth-pin-row").hidden = !isSignup;
-    $("#auth-password").autocomplete = isSignup ? "new-password" : "current-password";
+    $("#auth-pin").autocomplete = isSignup ? "new-password" : "current-password";
     $("#auth-title").textContent = isGooglePending
       ? "Complete your account."
       : isSignup
       ? "Create your wallet."
       : "Welcome back.";
     $("#auth-subtitle").textContent = isGooglePending
-      ? "Choose your login password, 4-digit PIN, phone number and country."
+      ? "Choose your 4-digit PIN, phone number and country to finish setup."
       : isSignup
       ? "Sign up with Google or email. Your wallet starts cleanly at KES 0.00."
-      : "Log in with your email and password to pick up where you left off.";
+      : "Log in with your email and 4-digit PIN to pick up where you left off.";
     $("#auth-submit").textContent = isSignup ? "Create my wallet" : "Log in";
     $("#auth-pin-hint").textContent = isSignup
-      ? "Use your password to log in and your 4-digit PIN to approve withdrawals."
-      : "Enter the email and password you chose when creating your wallet.";
+      ? "You will use this 4-digit PIN to log in and approve withdrawals."
+      : "Enter the 4-digit PIN you chose when creating your wallet.";
     clearFormError("auth-error");
   }
 
@@ -1724,7 +1723,6 @@
     const email = $("#auth-email").value.trim().toLowerCase();
     const country = $("#auth-country")?.value || "Kenya";
     const phone = $("#auth-phone")?.value.trim() || "";
-    const password = $("#auth-password").value;
     const pin = $("#auth-pin").value.trim();
     const submit = $("#auth-submit");
 
@@ -1740,17 +1738,13 @@
       setFormError("auth-error", "Please enter a valid phone number.");
       return;
     }
-    if (!password || password.length < 6) {
-      setFormError("auth-error", "Password must be at least 6 characters.");
-      return;
-    }
-    if (isSignup && !isPin(pin)) {
-      setFormError("auth-error", "Your transaction PIN must be exactly 4 digits.");
+    if (!isPin(pin)) {
+      setFormError("auth-error", "Your PIN must be exactly 4 digits.");
       return;
     }
 
     submit.disabled = true;
-    submit.textContent = isSignup ? "Creating wallet..." : "Logging in...";
+    submit.textContent = isSignup ? "Creating wallet..." : "Checking PIN...";
 
     try {
       const users = loadUsers();
@@ -1772,7 +1766,6 @@
           return;
         }
 
-        const passwordHash = await hashPassword(password);
         const pinHash = await hashPin(pin);
         const authProvider = state.googleSignup ? "google" : "email";
         let user = createUser({
@@ -1781,7 +1774,6 @@
           phone,
           country,
           authProvider,
-          passwordHash,
           pinHash
         });
 
@@ -1793,7 +1785,6 @@
             phone,
             country,
             authProvider,
-            passwordHash,
             pinHash,
             wallet: user.wallet
           },
@@ -1827,12 +1818,11 @@
         showApp();
         showToast("Wallet created", `Welcome to Monte Wallet, ${firstName(name)}.`, "success");
       } else {
-        const passwordHash = await hashPassword(password);
-        const legacyPinHash = isPin(password) ? await hashPin(password) : "";
+        const pinHash = await hashPin(pin);
 
         const remoteLogin = await apiFetch("/api/wallet/login", {
           method: "POST",
-          body: { email, passwordHash, ...(legacyPinHash ? { pinHash: legacyPinHash } : {}) },
+          body: { email, pinHash },
           timeoutMs: 8_000
         });
         if (remoteLogin.ok && remoteLogin.data?.user) {
@@ -1850,7 +1840,7 @@
         if (remoteLogin.status === 401 || remoteLogin.status === 403) {
           setFormError(
             "auth-error",
-            remoteLogin.data?.error || "Incorrect password. Please try again."
+            remoteLogin.data?.error || "That PIN is not correct. Please try again."
           );
           return;
         }
@@ -1860,13 +1850,8 @@
           return;
         }
 
-        if (existing.passwordHash) {
-          if (passwordHash !== existing.passwordHash) {
-            setFormError("auth-error", "Incorrect password. Please try again.");
-            return;
-          }
-        } else if (!legacyPinHash || legacyPinHash !== existing.pinHash) {
-          setFormError("auth-error", "Incorrect password. Please try again.");
+        if (pinHash !== existing.pinHash) {
+          setFormError("auth-error", "That PIN is not correct. Please try again.");
           return;
         }
 

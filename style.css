@@ -4545,6 +4545,43 @@ html[data-theme="dark"] .toast p {
   color: var(--muted);
 }
 
+html[data-theme="dark"] .security-card {
+  background:
+    radial-gradient(circle at 88% 45%, rgb(201 242 108 / 12%), transparent 32%),
+    linear-gradient(135deg, #12231d, #182e26);
+  border-color: var(--line-strong);
+}
+
+html[data-theme="dark"] .security-copy h2 {
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .security-copy p,
+html[data-theme="dark"] .security-copy .check-list li {
+  color: var(--ink-soft);
+}
+
+html[data-theme="dark"] .security-copy .check-list .icon {
+  background: var(--lime);
+  color: #0d2b22;
+}
+
+html[data-theme="dark"] .shield-ring {
+  border-color: rgb(201 242 108 / 32%);
+  background: rgb(201 242 108 / 10%);
+  box-shadow: 0 0 0 24px rgb(201 242 108 / 5%), 0 0 0 48px rgb(201 242 108 / 2.5%);
+}
+
+html[data-theme="dark"] .shield-ring .icon {
+  color: var(--lime);
+}
+
+html[data-theme="dark"] .security-chip {
+  background: #1b3129;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
 /* ---------- 24. Print styles ---------- */
 @media print {
   @page {

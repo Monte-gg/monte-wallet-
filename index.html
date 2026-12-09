@@ -262,11 +262,11 @@
             <h2>Protected accounts, cloud synced.</h2>
             <p>
               Your Monte Wallet starts cleanly at <strong>KES 0.00</strong> and syncs securely to our backend with
-              hashed passwords and transaction PIN protection.
+              hashed 4-digit PIN protection.
             </p>
             <ul class="check-list">
               <li><svg class="icon"><use href="#icon-check"></use></svg> Sign up with Google or email</li>
-              <li><svg class="icon"><use href="#icon-check"></use></svg> Password &amp; 4-digit PIN protection</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> 4-digit PIN protection for login &amp; withdrawals</li>
               <li><svg class="icon"><use href="#icon-check"></use></svg> Cloud-synced via Render + Supabase</li>
               <li><svg class="icon"><use href="#icon-check"></use></svg> Downloadable PDF receipts</li>
             </ul>
@@ -360,7 +360,7 @@
         <span class="side-tip-icon"><svg class="icon"><use href="#icon-shield"></use></svg></span>
         <div>
           <strong>Cloud synced</strong>
-          <p>Protected by password &amp; PIN.</p>
+          <p>Protected by your 4-digit PIN.</p>
         </div>
       </div>
 
@@ -817,7 +817,7 @@
 
     <div class="google-banner" id="google-signup-banner" hidden>
       <strong>Google account connected</strong>
-      <p id="google-signup-banner-text">Set your login password, 4-digit PIN, phone number and country to finish creating your wallet.</p>
+      <p id="google-signup-banner-text">Set your 4-digit PIN, phone number and country to finish creating your wallet.</p>
     </div>
 
     <form id="auth-form" class="stack-form" novalidate>
@@ -853,23 +853,18 @@
         </label>
       </div>
 
-      <label class="field" id="auth-password-row">
-        <span>Password</span>
-        <input type="password" id="auth-password" autocomplete="current-password" minlength="6" maxlength="100" placeholder="At least 6 characters" required />
+      <label class="field" id="auth-pin-row">
+        <span>4-digit PIN</span>
+        <input type="password" id="auth-pin" inputmode="numeric" autocomplete="current-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
       </label>
 
-      <label class="field" id="auth-pin-row" hidden>
-        <span>4-digit transaction PIN</span>
-        <input type="password" id="auth-pin" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••" />
-      </label>
-
-      <p class="form-hint" id="auth-pin-hint">Enter your account email and password to log in.</p>
+      <p class="form-hint" id="auth-pin-hint">Enter the 4-digit PIN you chose when creating your wallet.</p>
       <p class="form-error" id="auth-error" role="alert" hidden></p>
 
       <button class="btn btn-primary btn-full" type="submit" id="auth-submit">Log in</button>
     </form>
 
-    <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Protected with hashed passwords, PIN &amp; cloud sync.</p>
+    <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Protected with hashed 4-digit PIN &amp; cloud sync.</p>
   </dialog>
 
   <!-- =========================================================

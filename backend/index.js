@@ -269,11 +269,10 @@ app.post("/api/wallet/signup", async (req, res) => {
 app.post("/api/wallet/login", async (req, res) => {
   try {
     const email = normalizeEmail(req.body?.email);
-    const passwordHash = String(req.body?.passwordHash || "").trim();
     const pinHash = String(req.body?.pinHash || "").trim();
 
-    if (!EMAIL_RE.test(email) || (!passwordHash && !pinHash)) {
-      return res.status(400).json({ ok: false, error: "Email and password are required." });
+    if (!EMAIL_RE.test(email) || !pinHash) {
+      return res.status(400).json({ ok: false, error: "Email and 4-digit PIN are required." });
     }
 
     const user = await getUserByEmail(email);
@@ -281,11 +280,7 @@ app.post("/api/wallet/login", async (req, res) => {
       return res.status(404).json({ ok: false, error: "No wallet found for that email." });
     }
 
-    if (user.passwordHash) {
-      if (!passwordHash || !safeEqual(user.passwordHash, passwordHash)) {
-        return res.status(401).json({ ok: false, error: "Incorrect password. Please try again." });
-      }
-    } else if (!pinHash || !safeEqual(user.pinHash, pinHash)) {
+    if (!safeEqual(user.pinHash, pinHash)) {
       return res.status(401).json({ ok: false, error: "That PIN is not correct. Please try again." });
     }
 

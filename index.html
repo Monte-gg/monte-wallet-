@@ -896,6 +896,23 @@
       <button class="btn btn-primary btn-full" type="submit" id="auth-submit">Log in</button>
     </form>
 
+    <form id="verify-signup-form" class="stack-form" novalidate hidden>
+      <div class="google-banner">
+        <strong>Verify your email address</strong>
+        <p id="verify-signup-notice">Enter the 6-digit code sent to your email to activate your wallet.</p>
+      </div>
+      <label class="field">
+        <span>6-digit verification code</span>
+        <input type="text" id="verify-signup-code" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code" required />
+      </label>
+      <p class="form-error" id="verify-signup-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" type="submit" id="verify-signup-submit">Verify &amp; create wallet</button>
+      <div class="auth-helper-row" style="justify-content: space-between; margin-top: 4px;">
+        <button class="text-button" type="button" id="back-to-signup-btn">← Edit details</button>
+        <button class="text-button" type="button" id="resend-verification-btn">Resend code</button>
+      </div>
+    </form>
+
     <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Protected with hashed 4-digit PIN &amp; cloud sync.</p>
   </dialog>
 

@@ -119,6 +119,8 @@
     depositTimer: null,
     syncTimer: null,
     googleSignup: null,
+    pendingSignup: null,
+    resendCooldownTimer: null,
     forgotPinSession: null,
     theme: "light",
     backend: {
@@ -1820,6 +1822,14 @@
     $("#forgot-pin-link")?.addEventListener("click", openForgotPinDialog);
     $("#forgot-pin-request-form")?.addEventListener("submit", handleForgotPinRequest);
     $("#forgot-pin-reset-form")?.addEventListener("submit", handleForgotPinReset);
+    $("#verify-signup-form")?.addEventListener("submit", handleVerifySignupSubmit);
+    $("#resend-verification-btn")?.addEventListener("click", handleResendVerification);
+    $("#back-to-signup-btn")?.addEventListener("click", () => {
+      state.pendingSignup = null;
+      $("#verify-signup-form").hidden = true;
+      $("#auth-form").hidden = false;
+      setAuthMode("signup");
+    });
     $("#open-delete-account-btn")?.addEventListener("click", openDeleteAccountDialog);
     $("#delete-account-form")?.addEventListener("submit", handleDeleteAccountSubmit);
 
@@ -2015,12 +2025,17 @@
 
   function openAuth(mode = "login") {
     $("#auth-form").reset();
+    $("#verify-signup-form")?.reset();
+    $("#auth-form").hidden = false;
+    if ($("#verify-signup-form")) $("#verify-signup-form").hidden = true;
+    state.pendingSignup = null;
     if (mode !== "signup") {
       state.googleSignup = null;
     }
     $("#auth-email").readOnly = false;
     setAuthMode(mode);
     clearFormError("auth-error");
+    clearFormError("verify-signup-error");
     $("#auth-submit").disabled = false;
     openDialog("auth-dialog");
   }
@@ -2141,7 +2156,7 @@
 
         const pinHash = await hashPin(pin);
         const authProvider = state.googleSignup ? "google" : "email";
-        let user = createUser({
+        const newUserDraft = createUser({
           fullName: name,
           email,
           phone,
@@ -2150,6 +2165,63 @@
           pinHash
         });
 
+        // Email signups verify their email via 6-digit Brevo code before activating
+        if (authProvider !== "google") {
+          const sendRes = await apiFetch("/api/wallet/send-verification", {
+            method: "POST",
+            body: { email, fullName: name },
+            timeoutMs: 12_000
+          });
+          if (sendRes.status === 409) {
+            setFormError(
+              "auth-error",
+              sendRes.data?.error || "An account with this email already exists. Try logging in."
+            );
+            return;
+          }
+          if (sendRes.status === 429 && sendRes.data?.error) {
+            setFormError("auth-error", sendRes.data.error);
+            return;
+          }
+
+          let localFallbackCode = null;
+          let noticeText = "";
+          if (sendRes.ok && sendRes.data?.ok) {
+            noticeText = sendRes.data.emailSent
+              ? `We sent a 6-digit verification code to ${sendRes.data.maskedEmail}. Check your inbox (and spam folder).`
+              : `Enter verification code ${sendRes.data.verificationCode} to verify ${email} and activate your wallet.`;
+            localFallbackCode = sendRes.data.verificationCode || null;
+          } else {
+            localFallbackCode = String(Math.floor(100000 + Math.random() * 900000));
+            noticeText = `Backend offline — use verification code ${localFallbackCode} to verify ${email} on this device.`;
+          }
+
+          state.pendingSignup = {
+            fullName: name,
+            email,
+            phone,
+            country,
+            authProvider,
+            pinHash,
+            wallet: newUserDraft.wallet,
+            remote: Boolean(sendRes.ok && sendRes.data?.ok),
+            localCode: localFallbackCode
+          };
+
+          $("#auth-form").hidden = true;
+          $("#google-signup-wrap").hidden = true;
+          $("#google-signup-banner").hidden = true;
+          $("#verify-signup-form").hidden = false;
+          $("#verify-signup-code").value = "";
+          clearFormError("verify-signup-error");
+          $("#verify-signup-notice").textContent = noticeText;
+          startResendCooldown(30);
+          $("#verify-signup-code")?.focus();
+          return;
+        }
+
+        // Google sign-up already has a verified Google email
+        let user = newUserDraft;
         const remoteSignup = await apiFetch("/api/wallet/signup", {
           method: "POST",
           body: {
@@ -2298,6 +2370,140 @@
   }
 
   /* ---------- 15b. Forgot PIN & Permanent Account Deletion ---------- */
+
+  function startResendCooldown(seconds = 30) {
+    const btn = $("#resend-verification-btn");
+    if (!btn) return;
+    if (state.resendCooldownTimer) window.clearInterval(state.resendCooldownTimer);
+    let remaining = seconds;
+    btn.disabled = true;
+    btn.textContent = `Resend in ${remaining}s`;
+    state.resendCooldownTimer = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(state.resendCooldownTimer);
+        state.resendCooldownTimer = null;
+        btn.disabled = false;
+        btn.textContent = "Resend code";
+      } else {
+        btn.textContent = `Resend in ${remaining}s`;
+      }
+    }, 1000);
+  }
+
+  async function handleResendVerification() {
+    const pending = state.pendingSignup;
+    if (!pending) return;
+    clearFormError("verify-signup-error");
+
+    const btn = $("#resend-verification-btn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+    }
+
+    const res = await apiFetch("/api/wallet/send-verification", {
+      method: "POST",
+      body: { email: pending.email, fullName: pending.fullName },
+      timeoutMs: 12_000
+    });
+
+    if (res.ok && res.data?.ok) {
+      pending.remote = true;
+      pending.localCode = res.data.verificationCode || null;
+      $("#verify-signup-notice").textContent = res.data.emailSent
+        ? `A fresh 6-digit verification code was sent to ${res.data.maskedEmail}.`
+        : `New verification code: ${res.data.verificationCode}`;
+      showToast("Code resent", "Check your email for the new 6-digit code.", "success");
+      startResendCooldown(30);
+    } else if (res.status === 429 && res.data?.error) {
+      setFormError("verify-signup-error", res.data.error);
+      startResendCooldown(15);
+    } else {
+      pending.remote = false;
+      pending.localCode = String(Math.floor(100000 + Math.random() * 900000));
+      $("#verify-signup-notice").textContent = `New local verification code: ${pending.localCode}`;
+      startResendCooldown(30);
+    }
+  }
+
+  async function handleVerifySignupSubmit(event) {
+    event.preventDefault();
+    clearFormError("verify-signup-error");
+    const pending = state.pendingSignup;
+    if (!pending) return;
+
+    const code = $("#verify-signup-code").value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setFormError("verify-signup-error", "Enter the 6-digit verification code.");
+      return;
+    }
+
+    const submit = $("#verify-signup-submit");
+    submit.disabled = true;
+    submit.textContent = "Verifying...";
+
+    try {
+      let user = createUser({
+        fullName: pending.fullName,
+        email: pending.email,
+        phone: pending.phone,
+        country: pending.country,
+        authProvider: pending.authProvider,
+        pinHash: pending.pinHash
+      });
+
+      if (pending.remote) {
+        const res = await apiFetch("/api/wallet/verify-signup", {
+          method: "POST",
+          body: {
+            email: pending.email,
+            code,
+            fullName: pending.fullName,
+            phone: pending.phone,
+            country: pending.country,
+            authProvider: pending.authProvider,
+            pinHash: pending.pinHash,
+            wallet: pending.wallet
+          },
+          timeoutMs: 12_000
+        });
+        if (!res.ok) {
+          setFormError(
+            "verify-signup-error",
+            res.data?.error || "Invalid or expired verification code."
+          );
+          return;
+        }
+        if (res.data?.user) user = res.data.user;
+        if (res.data?.token) saveAuthToken(res.data.token);
+      } else if (code !== pending.localCode) {
+        setFormError("verify-signup-error", "That verification code is not correct.");
+        return;
+      }
+
+      const users = loadUsers();
+      users[pending.email] = user;
+      writeUsers(users);
+      state.pendingSignup = null;
+      state.googleSignup = null;
+      state.isGuest = false;
+      state.user = user;
+      saveSession(pending.email);
+      $("#verify-signup-form").hidden = true;
+      $("#auth-form").hidden = false;
+      $("#auth-dialog").close();
+      showApp();
+      showToast(
+        "Email verified & wallet created",
+        `Welcome to Monte Wallet, ${firstName(user.fullName)}.`,
+        "success"
+      );
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Verify & create wallet";
+    }
+  }
 
   function openForgotPinDialog() {
     const authDialog = $("#auth-dialog");

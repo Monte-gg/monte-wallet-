@@ -19,6 +19,13 @@ import {
   isProwlpayConfigured,
   normalizeKenyanPhone
 } from "./prowlpay.js";
+import {
+  isBrevoConfigured,
+  sendAccountDeletedEmail,
+  sendPinResetEmail,
+  sendVerificationCodeEmail,
+  sendWelcomeEmail
+} from "./mailer.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -163,6 +170,7 @@ app.get("/health", (_req, res) => {
     ok: true,
     service: "monte-wallet-api",
     database: getStorageMode(),
+    email: isBrevoConfigured() ? "brevo" : "unconfigured",
     prowlpay: isProwlpayConfigured() ? "configured" : "simulated",
     timestamp: new Date().toISOString()
   });
@@ -289,32 +297,109 @@ app.post("/api/auth/validate-signup", async (req, res) => {
 app.post("/api/emails/welcome", async (req, res) => {
   const email = normalizeEmail(req.body?.email);
   const name = String(req.body?.name || "there").trim();
-  const brevoKey = (process.env.BREVO_API_KEY || "").trim();
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || "").trim();
-  const senderName = (process.env.BREVO_SENDER_NAME || "Monte Wallet").trim();
-
-  if (!email || !brevoKey || !senderEmail) {
-    return res.json({ ok: true, sent: false });
+  if (!email) {
+    return res.status(400).json({ ok: false, error: "email is required" });
   }
+  const result = await sendWelcomeEmail({ email, name });
+  return res.json({ ok: true, sent: Boolean(result.sent) });
+});
 
+/* ---------- Email Verification for New Accounts (with Resend) ---------- */
+
+const signupVerificationCodes = new Map();
+
+app.post("/api/wallet/send-verification", async (req, res) => {
   try {
-    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": brevoKey,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        sender: { email: senderEmail, name: senderName },
-        to: [{ email, name }],
-        subject: "Welcome to Monte Wallet",
-        htmlContent: `<p>Hi ${name},</p><p>Your Monte Wallet account is ready.</p>`
-      })
+    const email = normalizeEmail(req.body?.email);
+    const name = String(req.body?.fullName || req.body?.name || "there").trim();
+
+    if (!EMAIL_RE.test(email)) {
+      return res.status(400).json({ ok: false, error: "Please enter a valid email address." });
+    }
+
+    const existing = await getUserByEmail(email);
+    if (existing) {
+      return res.status(409).json({
+        ok: false,
+        error: "An account with this email already exists. Try logging in."
+      });
+    }
+
+    const prev = signupVerificationCodes.get(email);
+    if (prev && Date.now() - prev.sentAt < 25_000) {
+      const waitSec = Math.ceil((25_000 - (Date.now() - prev.sentAt)) / 1000);
+      return res.status(429).json({
+        ok: false,
+        error: `Please wait ${waitSec}s before requesting a new code.`
+      });
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    signupVerificationCodes.set(email, {
+      code,
+      sentAt: Date.now(),
+      expiresAt: Date.now() + 15 * 60 * 1000
     });
-    return res.json({ ok: true, sent: response.ok });
+
+    const mail = await sendVerificationCodeEmail({ email, name, code });
+    return res.json({
+      ok: true,
+      emailSent: Boolean(mail.sent),
+      maskedEmail: email.replace(/(^.).+(@.*$)/, "$1***$2"),
+      ...(!mail.sent ? { verificationCode: code } : {})
+    });
   } catch (err) {
-    console.warn("[mailer] welcome email failed:", err.message);
-    return res.json({ ok: true, sent: false });
+    console.error("POST /api/wallet/send-verification failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not send verification code." });
+  }
+});
+
+app.post("/api/wallet/verify-signup", async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const code = String(req.body?.code || "").trim();
+    const fullName = String(req.body?.fullName || "").trim();
+    const phone = String(req.body?.phone || "").trim();
+    const country = String(req.body?.country || "Kenya").trim();
+    const authProvider = String(req.body?.authProvider || "email").trim();
+    const pinHash = String(req.body?.pinHash || "").trim();
+
+    if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ ok: false, error: "Enter the 6-digit verification code sent to your email." });
+    }
+
+    const entry = signupVerificationCodes.get(email);
+    if (!entry || Date.now() > entry.expiresAt || !safeEqual(entry.code, code)) {
+      return res.status(400).json({ ok: false, error: "Invalid or expired verification code. Try resending a new code." });
+    }
+
+    const existing = await getUserByEmail(email);
+    if (existing) {
+      signupVerificationCodes.delete(email);
+      return res.status(409).json({ ok: false, error: "An account with this email already exists. Try logging in." });
+    }
+
+    signupVerificationCodes.delete(email);
+    const user = {
+      id: `user_${crypto.randomUUID()}`,
+      fullName,
+      email,
+      phone,
+      country,
+      authProvider,
+      emailVerified: true,
+      pinHash,
+      createdAt: new Date().toISOString(),
+      wallet: defaultWallet(req.body?.wallet)
+    };
+
+    const saved = await saveUser(user);
+    const token = signToken({ id: saved.id, email: saved.email });
+    sendWelcomeEmail({ email: saved.email, name: saved.fullName }).catch(() => {});
+    return res.status(201).json({ ok: true, token, user: saved });
+  } catch (err) {
+    console.error("POST /api/wallet/verify-signup failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not verify and create account." });
   }
 });
 
@@ -418,34 +503,17 @@ app.post("/api/wallet/forgot-pin", async (req, res) => {
       expiresAt: Date.now() + 15 * 60 * 1000
     });
 
-    let emailSent = false;
-    const brevoKey = (process.env.BREVO_API_KEY || "").trim();
-    const senderEmail = (process.env.BREVO_SENDER_EMAIL || "").trim();
-    const senderName = (process.env.BREVO_SENDER_NAME || "Monte Wallet").trim();
-
-    if (brevoKey && senderEmail && user.email) {
-      try {
-        const mailRes = await fetch("https://api.brevo.com/v3/smtp/email", {
-          method: "POST",
-          headers: { "api-key": brevoKey, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sender: { email: senderEmail, name: senderName },
-            to: [{ email: user.email, name: user.fullName }],
-            subject: "Monte Wallet — Your PIN Reset Code",
-            htmlContent: `<p>Hi ${user.fullName},</p><p>Your 6-digit PIN reset code is: <strong>${code}</strong></p><p>This code expires in 15 minutes.</p>`
-          })
-        });
-        emailSent = mailRes.ok;
-      } catch (err) {
-        console.warn("[forgot-pin] Brevo send failed:", err.message);
-      }
-    }
+    const mail = await sendPinResetEmail({
+      email: user.email,
+      name: user.fullName,
+      code
+    });
 
     return res.json({
       ok: true,
-      emailSent,
+      emailSent: Boolean(mail.sent),
       maskedEmail: user.email.replace(/(^.).+(@.*$)/, "$1***$2"),
-      ...(!emailSent ? { resetCode: code } : {})
+      ...(!mail.sent ? { resetCode: code } : {})
     });
   } catch (err) {
     console.error("POST /api/wallet/forgot-pin failed:", err);
@@ -497,6 +565,7 @@ app.delete("/api/wallet/account", requireWalletAuth, async (req, res) => {
     }
 
     await deleteUserByEmail(email);
+    sendAccountDeletedEmail({ email: user.email, name: user.fullName }).catch(() => {});
     return res.json({ ok: true, deleted: true });
   } catch (err) {
     console.error("DELETE /api/wallet/account failed:", err);

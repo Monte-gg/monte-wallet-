@@ -21,3 +21,7 @@ services:
         value: https://zffoozoifgmgplukzxzd.supabase.co
       - key: SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable_ZIi8Hol_U8AMTrrRdgAJdw_CxUiMNpa
+      - key: BREVO_SENDER_EMAIL
+        value: samuelnzunga405@gmail.com
+      - key: BREVO_SENDER_NAME
+        value: Monte Wallet

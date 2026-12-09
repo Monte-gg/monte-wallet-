@@ -13,9 +13,16 @@
 
   /* ---------- 1. Constants ---------- */
 
+  const API_BASE_URL = (
+    window.MONTE_WALLET_API_URL || "https://monte-events-1.onrender.com"
+  ).replace(/\/+$/, "");
+
+  window.MONTE_WALLET_API_URL = API_BASE_URL;
+
   const STORAGE = {
     users: "monteWallet.users.v1",
-    session: "monteWallet.session.v1"
+    session: "monteWallet.session.v1",
+    token: "monteWallet.token.v1"
   };
 
   const DEMO_EMAIL = "demo@monte.app";
@@ -99,7 +106,16 @@
     authMode: "login",
     activityFilter: "all",
     selectedReceiptId: null,
-    depositTimer: null
+    depositTimer: null,
+    syncTimer: null,
+    backend: {
+      url: API_BASE_URL,
+      online: false,
+      checking: false,
+      service: null,
+      database: null,
+      lastChecked: null
+    }
   };
 
   /* ---------- 3. Tiny helpers ---------- */
@@ -293,6 +309,7 @@
     const users = loadUsers();
     users[state.user.email.trim().toLowerCase()] = state.user;
     writeUsers(users);
+    scheduleBackendSync();
   }
 
   function saveSession(email) {
@@ -301,6 +318,132 @@
 
   function clearSession() {
     localStorage.removeItem(STORAGE.session);
+    localStorage.removeItem(STORAGE.token);
+  }
+
+  function getAuthToken() {
+    try {
+      return localStorage.getItem(STORAGE.token) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function saveAuthToken(token) {
+    if (!token) return;
+    try {
+      localStorage.setItem(STORAGE.token, String(token));
+    } catch {
+      // Ignore storage errors for optional token.
+    }
+  }
+
+  /* ---------- 4b. Backend API (Render) ---------- */
+
+  async function apiFetch(path, options = {}) {
+    const { method = "GET", body, timeoutMs = 15_000, headers = {} } = options;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const requestHeaders = {
+        Accept: "application/json",
+        ...headers
+      };
+      if (body !== undefined) {
+        requestHeaders["Content-Type"] = "application/json";
+      }
+      const token = getAuthToken();
+      if (token && !requestHeaders.Authorization) {
+        requestHeaders.Authorization = `Bearer ${token}`;
+      }
+
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        method,
+        headers: requestHeaders,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal
+      });
+
+      const text = await response.text().catch(() => "");
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = { raw: text };
+      }
+
+      return {
+        ok: response.ok,
+        status: response.status,
+        data
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        networkError: true,
+        error: error?.name === "AbortError" ? "Request timed out" : error?.message || "Network error",
+        data: null
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function updateBackendStatusUI() {
+    const el = $("#backend-status-text");
+    if (!el) return;
+
+    const host = API_BASE_URL.replace(/^https?:\/\//, "");
+    if (state.backend.checking) {
+      el.textContent = `Backend: connecting to ${host}...`;
+    } else if (state.backend.online) {
+      el.textContent = `Connected to backend (${host}). Local backup active.`;
+    } else {
+      el.textContent = `Backend configured (${host}) — using local storage while offline.`;
+    }
+  }
+
+  async function checkBackendHealth() {
+    state.backend.checking = true;
+    updateBackendStatusUI();
+
+    const res = await apiFetch("/health", { timeoutMs: 25_000 });
+    state.backend.checking = false;
+    state.backend.lastChecked = new Date().toISOString();
+
+    if (res.ok && res.data?.ok) {
+      state.backend.online = true;
+      state.backend.service = res.data.service || "monte-backend";
+      state.backend.database = res.data.database || null;
+    } else {
+      state.backend.online = false;
+    }
+
+    updateBackendStatusUI();
+    return state.backend.online;
+  }
+
+  function scheduleBackendSync() {
+    if (!state.user || state.user.email.toLowerCase() === DEMO_EMAIL) return;
+    if (state.syncTimer) {
+      window.clearTimeout(state.syncTimer);
+    }
+    state.syncTimer = window.setTimeout(async () => {
+      state.syncTimer = null;
+      if (!state.user || state.user.email.toLowerCase() === DEMO_EMAIL) return;
+      await apiFetch("/api/wallet/sync", {
+        method: "PUT",
+        body: {
+          email: state.user.email,
+          fullName: state.user.fullName,
+          pinHash: state.user.pinHash,
+          wallet: state.user.wallet
+        },
+        timeoutMs: 10_000
+      });
+    }, 800);
   }
 
   async function hashPin(pin) {
@@ -328,6 +471,7 @@
   function init() {
     bindStaticEvents();
     restoreSession();
+    checkBackendHealth();
 
     // Check once a minute in case a bill becomes due while the app is open.
     window.setInterval(() => {
@@ -869,6 +1013,7 @@
     $("#alerts-toggle").checked = Boolean(wallet.alertsEnabled);
 
     renderMethods();
+    updateBackendStatusUI();
   }
 
   function renderMethods() {
@@ -1366,10 +1511,50 @@
           return;
         }
 
-        const user = createUser({
+        const validation = await apiFetch("/api/auth/validate-signup", {
+          method: "POST",
+          body: { email },
+          timeoutMs: 8_000
+        });
+        if (validation.status === 400 && validation.data?.field === "email" && validation.data?.error) {
+          setFormError("auth-error", validation.data.error);
+          return;
+        }
+
+        const pinHash = await hashPin(pin);
+        let user = createUser({
           fullName: name,
           email,
-          pinHash: await hashPin(pin)
+          pinHash
+        });
+
+        const remoteSignup = await apiFetch("/api/wallet/signup", {
+          method: "POST",
+          body: {
+            fullName: name,
+            email,
+            pinHash,
+            wallet: user.wallet
+          },
+          timeoutMs: 8_000
+        });
+        if (remoteSignup.status === 409) {
+          setFormError(
+            "auth-error",
+            remoteSignup.data?.error || "An account with this email already exists. Try logging in."
+          );
+          return;
+        }
+        if (remoteSignup.ok && remoteSignup.data?.user) {
+          user = remoteSignup.data.user;
+          if (remoteSignup.data.token) saveAuthToken(remoteSignup.data.token);
+        }
+
+        // Non-blocking welcome email via the configured Render backend
+        apiFetch("/api/emails/welcome", {
+          method: "POST",
+          body: { email, name },
+          timeoutMs: 8_000
         });
 
         users[email] = user;
@@ -1380,12 +1565,38 @@
         showApp();
         showToast("Wallet created", `Welcome to Monte Wallet, ${firstName(name)}.`, "success");
       } else {
+        const pinHash = await hashPin(pin);
+
+        const remoteLogin = await apiFetch("/api/wallet/login", {
+          method: "POST",
+          body: { email, pinHash },
+          timeoutMs: 8_000
+        });
+        if (remoteLogin.ok && remoteLogin.data?.user) {
+          const remoteUser = remoteLogin.data.user;
+          if (remoteLogin.data.token) saveAuthToken(remoteLogin.data.token);
+          users[email] = remoteUser;
+          writeUsers(users);
+          state.user = remoteUser;
+          saveSession(email);
+          $("#auth-dialog").close();
+          showApp();
+          showToast("Welcome back", `Good to see you, ${firstName(remoteUser.fullName)}.`, "success");
+          return;
+        }
+        if (remoteLogin.status === 401 || remoteLogin.status === 403) {
+          setFormError(
+            "auth-error",
+            remoteLogin.data?.error || "That PIN is not correct. Please try again."
+          );
+          return;
+        }
+
         if (!existing) {
           setFormError("auth-error", "No wallet found for that email. Create an account first.");
           return;
         }
 
-        const pinHash = await hashPin(pin);
         if (pinHash !== existing.pinHash) {
           setFormError("auth-error", "That PIN is not correct. Please try again.");
           return;
@@ -1662,7 +1873,7 @@
 
   /* ---------- 16. Deposit ---------- */
 
-  function handleDepositSubmit(event) {
+  async function handleDepositSubmit(event) {
     event.preventDefault();
     clearFormError("deposit-error");
 
@@ -1685,16 +1896,14 @@
     const submit = $("#deposit-submit");
     const status = $("#deposit-status");
 
-    submit.disabled = true;
-    submit.textContent = "Waiting for approval...";
-    status.hidden = false;
-    $("#deposit-status-text").textContent =
-      `Push sent to ${method.name} (${method.detail}). This demo approves itself automatically.`;
+    const resetDepositUi = () => {
+      submit.disabled = false;
+      submit.textContent = "Send push request";
+      status.hidden = true;
+    };
 
-    state.depositTimer = window.setTimeout(() => {
-      state.depositTimer = null;
+    const completeDeposit = (depositNote, externalReference = "") => {
       if (!state.user) return;
-
       state.user.wallet.balance = round2(state.user.wallet.balance + amount);
       const transaction = addTransaction(state.user, {
         type: "deposit",
@@ -1703,7 +1912,8 @@
         amount,
         method: method.name,
         category: "Deposit",
-        note: note || "Simulated push payment"
+        note: depositNote,
+        ...(externalReference ? { reference: externalReference } : {})
       });
 
       saveCurrentUser();
@@ -1714,10 +1924,97 @@
         `${formatMoney(amount)} was added from ${method.name}. Ref ${transaction.reference}.`,
         "success"
       );
+      resetDepositUi();
+    };
 
-      submit.disabled = false;
-      submit.textContent = "Send push request";
-      status.hidden = true;
+    submit.disabled = true;
+    submit.textContent = "Sending push...";
+    status.hidden = false;
+
+    if (method.type === "mpesa") {
+      $("#deposit-status-text").textContent =
+        `Sending M-Pesa push request to ${method.detail} via backend...`;
+
+      const stkRes = await apiFetch("/api/wallet/deposit/stk-push", {
+        method: "POST",
+        body: {
+          phone: method.detail,
+          amount,
+          note,
+          email: state.user.email
+        },
+        timeoutMs: 15_000
+      });
+
+      if (stkRes.ok && (stkRes.data?.providerReference || stkRes.data?.reference)) {
+        const ref = stkRes.data.providerReference || stkRes.data.reference;
+        submit.textContent = "Waiting for M-Pesa PIN...";
+        $("#deposit-status-text").textContent =
+          `M-Pesa prompt sent to ${method.detail}. Enter your M-Pesa PIN on your phone to approve.`;
+
+        let attempts = 0;
+        const pollStatus = async () => {
+          attempts += 1;
+          if (!state.user || !$("#deposit-dialog").open) {
+            state.depositTimer = null;
+            resetDepositUi();
+            return;
+          }
+
+          const poll = await apiFetch(
+            `/api/wallet/deposit/status/${encodeURIComponent(ref)}`,
+            { timeoutMs: 10_000 }
+          );
+          const paymentStatus = String(poll.data?.status || "PENDING").toUpperCase();
+
+          if (paymentStatus === "PAID" || paymentStatus === "COMPLETED" || paymentStatus === "SUCCESS") {
+            state.depositTimer = null;
+            const receipt = poll.data?.mpesaReceipt || ref;
+            completeDeposit(note || `M-Pesa STK Push (${receipt})`, receipt);
+            return;
+          }
+
+          if (paymentStatus === "FAILED" || paymentStatus === "CANCELLED") {
+            state.depositTimer = null;
+            resetDepositUi();
+            setFormError(
+              "deposit-error",
+              poll.data?.reason || "M-Pesa payment was cancelled or failed. Please try again."
+            );
+            return;
+          }
+
+          if (attempts >= 20) {
+            state.depositTimer = null;
+            resetDepositUi();
+            setFormError(
+              "deposit-error",
+              "Still waiting for M-Pesa confirmation. Check your phone or try again."
+            );
+            return;
+          }
+
+          state.depositTimer = window.setTimeout(pollStatus, 3000);
+        };
+
+        state.depositTimer = window.setTimeout(pollStatus, 3000);
+        return;
+      }
+
+      if (stkRes.status === 400 && stkRes.data?.error) {
+        resetDepositUi();
+        setFormError("deposit-error", stkRes.data.error);
+        return;
+      }
+    }
+
+    submit.textContent = "Waiting for approval...";
+    $("#deposit-status-text").textContent =
+      `Push sent to ${method.name} (${method.detail}). Waiting for approval...`;
+
+    state.depositTimer = window.setTimeout(() => {
+      state.depositTimer = null;
+      completeDeposit(note || "Push payment deposit");
     }, 1500);
   }
 
@@ -2209,6 +2506,7 @@
       writeUsers(users);
     }
 
+    scheduleBackendSync();
     renderAll();
     showToast("Profile saved", "Your account details were updated.", "success");
   }

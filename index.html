@@ -609,8 +609,8 @@
               </div>
             </div>
 
-            <section class="panel">
-              <div class="panel-heading compact receipts-toolbar">
+            <section class="panel receipts-panel">
+              <div class="panel-heading receipts-toolbar">
                 <div>
                   <span class="panel-kicker">PDF downloads</span>
                   <h2 id="receipts-count-heading">0 receipts</h2>
@@ -640,7 +640,16 @@
                     <span class="panel-kicker">Personal details</span>
                     <h2>Profile</h2>
                   </div>
-                  <span class="avatar" id="profile-avatar">MW</span>
+                  <span class="avatar avatar-lg" id="profile-avatar">MW</span>
+                </div>
+                <div class="profile-photo-bar">
+                  <input type="file" id="profile-photo-input" accept="image/*" hidden />
+                  <button class="btn btn-soft btn-small" type="button" id="upload-photo-btn">
+                    <svg class="icon"><use href="#icon-user"></use></svg> Upload photo
+                  </button>
+                  <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="delete-photo-btn" hidden>
+                    <svg class="icon"><use href="#icon-trash"></use></svg> Delete photo
+                  </button>
                 </div>
                 <form id="profile-form" class="stack-form" novalidate>
                   <label class="field">

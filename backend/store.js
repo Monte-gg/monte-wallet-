@@ -67,6 +67,7 @@ function rowToUser(row) {
     email: row.email,
     phone: row.phone || wallet._meta?.phone || "",
     country: row.country || wallet._meta?.country || "Kenya",
+    avatar: row.avatar || wallet._meta?.avatar || "",
     authProvider: row.auth_provider || wallet._meta?.authProvider || "email",
     passwordHash: row.password_hash || wallet._meta?.passwordHash || "",
     pinHash: row.pin_hash,
@@ -136,6 +137,7 @@ export async function saveUser(user, previousEmail = null) {
         _meta: {
           phone: user.phone || "",
           country: user.country || "Kenya",
+          avatar: user.avatar || "",
           authProvider: user.authProvider || "email",
           passwordHash: user.passwordHash || ""
         }

@@ -451,6 +451,7 @@
           fullName: state.user.fullName,
           phone: state.user.phone || "",
           country: state.user.country || "Kenya",
+          avatar: state.user.avatar || "",
           passwordHash: state.user.passwordHash || "",
           pinHash: state.user.pinHash,
           wallet: state.user.wallet
@@ -707,13 +708,23 @@
     renderTopbar();
   }
 
+  function renderAvatar(el, user) {
+    if (!el || !user) return;
+    if (user.avatar) {
+      el.innerHTML = `<img src="${escapeHtml(user.avatar)}" alt="${escapeHtml(user.fullName)}" class="avatar-img" />`;
+      el.classList.add("has-photo");
+    } else {
+      el.textContent = initials(user.fullName);
+      el.classList.remove("has-photo");
+    }
+  }
+
   function renderChrome() {
     const user = state.user;
-    const mark = initials(user.fullName);
     const currency = user.wallet.currency || "KES";
 
-    $("#side-avatar").textContent = mark;
-    $("#top-avatar").textContent = mark;
+    renderAvatar($("#side-avatar"), user);
+    renderAvatar($("#top-avatar"), user);
     $("#side-user-name").textContent = user.fullName;
     $("#side-user-email").textContent = user.email;
     $("#currency-chip").textContent = currency;
@@ -1205,7 +1216,13 @@
     setIfIdle("#profile-country", user.country || "Kenya");
     setIfIdle("#profile-phone", user.phone || "");
     $("#profile-since").textContent = formatShortDate(user.createdAt);
-    $("#profile-avatar").textContent = initials(user.fullName);
+    renderAvatar($("#profile-avatar"), user);
+    const deletePhotoBtn = $("#delete-photo-btn");
+    if (deletePhotoBtn) deletePhotoBtn.hidden = !user.avatar;
+    const uploadPhotoBtn = $("#upload-photo-btn");
+    if (uploadPhotoBtn) {
+      uploadPhotoBtn.innerHTML = `${icon("user")} ${user.avatar ? "Change photo" : "Upload photo"}`;
+    }
 
     setIfIdle("#currency-select", wallet.currency || "KES");
     setIfIdle("#low-balance-input", wallet.lowBalanceThreshold ?? 500);
@@ -1215,6 +1232,44 @@
 
     renderMethods();
     updateBackendStatusUI();
+  }
+
+  function methodLogoSvg(type) {
+    if (type === "mpesa") {
+      return `
+        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#43B02A"/>
+          <path d="M9 28V12h4.2l4.8 9.2L22.8 12H27v16h-3.6v-9.6L19.4 26h-2.8l-4-7.6V28H9Z" fill="#fff"/>
+          <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
+        </svg>`;
+    }
+    if (type === "paypal") {
+      return `
+        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#003087"/>
+          <path d="M14.5 29h-3.4a.8.8 0 0 1-.8-.9l2.7-16.8a1 1 0 0 1 1-.8h7.4c3.9 0 6.3 1.9 5.7 5.6-.5 3.3-2.9 5.1-6.5 5.1h-2.9l-1.1 6.9a1 1 0 0 1-1 .9h-1.1Z" fill="#fff"/>
+          <path d="M19.8 31h-3a.7.7 0 0 1-.7-.8l2.1-13a.9.9 0 0 1 .9-.7h5.8c3.1 0 5 1.5 4.5 4.5-.4 2.7-2.4 4.2-5.3 4.2h-2.3l-.9 5.1a.9.9 0 0 1-.9.7h-.2Z" fill="#009CDE"/>
+        </svg>`;
+    }
+    if (type === "bank") {
+      return `
+        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#1E3A8A"/>
+          <path d="M20 9 9 15h22L20 9Z" fill="#93C5FD"/>
+          <rect x="11" y="17" width="3" height="10" rx="1" fill="#fff"/>
+          <rect x="18.5" y="17" width="3" height="10" rx="1" fill="#fff"/>
+          <rect x="26" y="17" width="3" height="10" rx="1" fill="#fff"/>
+          <rect x="9" y="28.5" width="22" height="2.8" rx="1.4" fill="#fff"/>
+        </svg>`;
+    }
+    if (type === "crypto") {
+      return `
+        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#F7931A"/>
+          <path d="M25.6 18.4c.5-2.6-1.6-4-4.3-4.9l.9-3.5-2.1-.5-.8 3.4-1.7-.4.9-3.4-2.1-.5-.9 3.5-1.3-.3-2.9-.7-.6 2.3s1.6.4 1.5.4c.9.2 1 .8 1 1.2l-1.9 7.6c-.1.3-.4.7-1 .5 0 0-1.5-.4-1.5-.4l-1 2.4 2.8.7 1.5.4-.9 3.6 2.1.5.9-3.5 1.7.4-.9 3.5 2.1.5.9-3.6c3.6.7 6.4.4 7.5-2.9.9-2.6 0-4.2-2-5.1 1.4-.3 2.5-1.2 2.8-3.1Zm-5 6.9c-.7 2.6-5.1 1.2-6.6.8l1.2-4.7c1.4.4 6.1 1.1 5.4 3.9Zm.7-7c-.6 2.4-4.3 1.2-5.5.9l1.1-4.3c1.2.3 5.1.9 4.4 3.4Z" fill="#fff"/>
+        </svg>`;
+    }
+    return icon("wallet");
   }
 
   function renderMethods() {
@@ -1233,10 +1288,9 @@
 
     container.innerHTML = methods
       .map((method) => {
-        const meta = METHOD_META[method.type] || METHOD_META.mpesa;
         return `
           <div class="method-row">
-            <span class="method-row-icon">${icon(meta.icon)}</span>
+            <span class="method-row-icon method-row-logo">${methodLogoSvg(method.type)}</span>
             <div class="method-row-copy">
               <strong>${escapeHtml(method.name)}${
           method.isDefault ? `<span class="default-badge">Default</span>` : ""
@@ -1291,7 +1345,7 @@
             <input type="radio" name="${containerId}-choice" value="${escapeHtml(
           method.id
         )}" ${method.id === defaultMethod?.id ? "checked" : ""} />
-            <span class="method-option-icon">${icon(meta.icon)}</span>
+            <span class="method-option-icon method-option-logo">${methodLogoSvg(method.type)}</span>
             <span class="method-option-copy">
               <strong>${escapeHtml(method.name)}</strong>
               <small>${escapeHtml(method.detail)}</small>
@@ -1474,6 +1528,12 @@
     $("#theme-toggle-switch")?.addEventListener("change", (event) => {
       applyTheme(event.target.checked ? "dark" : "light");
     });
+
+    $("#upload-photo-btn")?.addEventListener("click", () => {
+      $("#profile-photo-input")?.click();
+    });
+    $("#profile-photo-input")?.addEventListener("change", handlePhotoUpload);
+    $("#delete-photo-btn")?.addEventListener("click", handlePhotoDelete);
 
     $("#receipts-search")?.addEventListener("input", (event) => {
       state.receiptsQuery = event.target.value || "";
@@ -2509,6 +2569,51 @@
   }
 
   /* ---------- 22. Profile, PIN and preferences ---------- */
+
+  function handlePhotoUpload(event) {
+    const file = event.target?.files?.[0];
+    if (!file || !state.user) return;
+    if (!file.type.startsWith("image/")) {
+      showToast("Invalid file", "Please choose an image file (PNG, JPG, or WebP).", "error");
+      event.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 192;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        state.user.avatar = canvas.toDataURL("image/jpeg", 0.82);
+        saveCurrentUser();
+        renderAll();
+        showToast("Profile photo updated", "Your new profile picture has been saved.", "success");
+      };
+      img.onerror = () => {
+        showToast("Upload failed", "Could not read that image. Try another photo.", "error");
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+    event.target.value = "";
+  }
+
+  function handlePhotoDelete() {
+    if (!state.user || !state.user.avatar) return;
+    state.user.avatar = "";
+    saveCurrentUser();
+    renderAll();
+    showToast("Profile photo removed", "Your avatar was reset to your initials.", "info");
+  }
 
   function handleProfileSubmit(event) {
     event.preventDefault();

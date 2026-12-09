@@ -330,6 +330,7 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
       email: nextEmail,
       phone: req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone || "",
       country: req.body?.country !== undefined ? String(req.body.country).trim() : existing.country || "Kenya",
+      avatar: req.body?.avatar !== undefined ? String(req.body.avatar) : existing.avatar || "",
       passwordHash: req.body?.passwordHash ? String(req.body.passwordHash).trim() : existing.passwordHash || "",
       pinHash: String(req.body?.pinHash || existing.pinHash).trim(),
       wallet: defaultWallet(req.body?.wallet || existing.wallet)

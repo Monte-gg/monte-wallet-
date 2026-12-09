@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d3b2e" />
+  <meta name="description" content="Monte Wallet is a beginner-friendly personal wallet demo for tracking money, paying bills and growing locked savings." />
+  <title>Monte Wallet — Your everyday money, in one calm place</title>
+
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d3b2e'/%3E%3Cpath d='M16 46V20l16 17 16-17v26' stroke='%23c9f26c' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- =========================================================
+       ICON SPRITE
+       Reusable icons. Use them like this:
+       <svg class="icon"><use href="#icon-wallet"></use></svg>
+       ========================================================= -->
+  <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-wallet" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a1 1 0 0 1 1 1v3H5.5A2.5 2.5 0 0 0 3 11.5v0A2.5 2.5 0 0 0 5.5 14H21v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5v-11Z"/><path d="M21 9v5h-3.5a2.5 2.5 0 0 1 0-5H21Z"/><path d="M17.5 11.5h.01"/></symbol>
+    <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="icon-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+    <symbol id="icon-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+    <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-arrow-down" viewBox="0 0 24 24"><path d="M12 3v18M6 15l6 6 6-6"/></symbol>
+    <symbol id="icon-arrow-up" viewBox="0 0 24 24"><path d="M12 21V3M6 9l6-6 6 6"/></symbol>
+    <symbol id="icon-swap" viewBox="0 0 24 24"><path d="M4 8h13M14 4l4 4-4 4M20 16H7M10 12l-4 4 4 4"/></symbol>
+    <symbol id="icon-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+    <symbol id="icon-bank" viewBox="0 0 24 24"><path d="m3 9 9-6 9 6H3Z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></symbol>
+    <symbol id="icon-crypto" viewBox="0 0 24 24"><path d="m12 2 8.7 5v10L12 22l-8.7-5V7L12 2Z"/><path d="M9 8v8M12 8v8M15 8v8M9 8h4.5a2 2 0 0 1 0 4H9m4.5 0H15a2 2 0 0 1 0 4H9"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5h.01"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/></symbol>
+    <symbol id="icon-logout" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M9 12h9"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="icon-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24"><path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z"/><path d="m13.5 7.5 3 3"/></symbol>
+    <symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6l-8-3Z"/><path d="m8.5 12 2.3 2.3 4.7-5"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m7 4 13 8L7 20V4Z"/></symbol>
+    <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/></symbol>
+  </svg>
+
+  <!-- =========================================================
+       1. GUEST LANDING PAGE
+       Shown when no one is logged in.
+       ========================================================= -->
+  <div id="guest-app">
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="brand-word">monte<span>wallet</span></span>
+        </a>
+
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="#features">Features</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#security">Security</a>
+        </nav>
+
+        <div class="header-actions">
+          <button class="btn btn-ghost" type="button" data-open-auth="login">Log in</button>
+          <button class="btn btn-dark" type="button" data-open-auth="signup">Create account</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <span class="eyebrow-pill"><span class="pulse-dot"></span> A friendly wallet demo, saved in your browser</span>
+            <h1>One calm place for your <span class="highlight">everyday money.</span></h1>
+            <p class="hero-text">
+              Track your balance, pay bills on time, grow locked savings and keep every receipt.
+              Monte Wallet makes money feel a little simpler.
+            </p>
+            <div class="hero-actions">
+              <button class="btn btn-primary btn-lg" type="button" data-open-auth="signup">
+                Start your wallet
+                <svg class="icon"><use href="#icon-chevron-right"></use></svg>
+              </button>
+              <button class="btn btn-outline btn-lg" type="button" data-open-auth="login">I already have an account</button>
+            </div>
+            <div class="hero-trust">
+              <span><svg class="icon"><use href="#icon-check"></use></svg> No bank login needed</span>
+              <span><svg class="icon"><use href="#icon-check"></use></svg> Data stays on this device</span>
+            </div>
+          </div>
+
+          <div class="hero-visual" aria-hidden="true">
+            <div class="hero-orbit hero-orbit-one"></div>
+            <div class="hero-orbit hero-orbit-two"></div>
+
+            <div class="mock-wallet-card">
+              <div class="mock-card-top">
+                <span class="mock-brand"><span class="mock-brand-dot"></span> monte wallet</span>
+                <span class="mock-chip">KES</span>
+              </div>
+              <p class="mock-label">Available balance</p>
+              <p class="mock-balance">27,500<span>.00</span></p>
+              <div class="mock-actions">
+                <span><svg class="icon"><use href="#icon-plus"></use></svg> Add</span>
+                <span><svg class="icon"><use href="#icon-arrow-up"></use></svg> Send</span>
+                <span><svg class="icon"><use href="#icon-swap"></use></svg> Bills</span>
+              </div>
+            </div>
+
+            <div class="mock-float mock-receive">
+              <span class="mock-float-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+              <span><strong>+ KES 4,500</strong><small>from Loggy3</small></span>
+              <span class="mock-check"><svg class="icon"><use href="#icon-check"></use></svg></span>
+            </div>
+
+            <div class="mock-float mock-bill">
+              <span class="mock-float-icon lime"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+              <span><strong>Bills budget</strong><small>Auto-pay is ready</small></span>
+              <span class="mock-progress"><i></i></span>
+            </div>
+
+            <div class="mock-float mock-goal">
+              <span class="mock-float-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+              <span><strong>Emergency fund</strong><small>72% locked away</small></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="trust-strip">
+        <div class="container trust-strip-inner">
+          <p>Everything you need to practise healthy money habits</p>
+          <div class="trust-pills">
+            <span>M-Pesa</span>
+            <span>PayPal</span>
+            <span>Bank</span>
+            <span>Crypto</span>
+            <span>Loggy3</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="features-section section" id="features">
+        <div class="container">
+          <div class="section-heading center">
+            <span class="kicker">Made for real life</span>
+            <h2>Small tools. Big peace of mind.</h2>
+            <p>Each feature is designed to answer one simple question: where is my money going?</p>
+          </div>
+
+          <div class="feature-grid">
+            <article class="feature-card feature-card-large">
+              <div class="feature-icon"><svg class="icon"><use href="#icon-wallet"></use></svg></div>
+              <h3>Everything in one balance</h3>
+              <p>See your available money, bills budget and locked savings without opening five different apps.</p>
+              <div class="mini-balance-demo">
+                <div><span>Available</span><strong>KES 27,500</strong></div>
+                <div><span>Bills</span><strong>KES 5,300</strong></div>
+                <div><span>Savings</span><strong>KES 2,000</strong></div>
+              </div>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon mint"><svg class="icon"><use href="#icon-receipt"></use></svg></div>
+              <h3>Bills that pay themselves</h3>
+              <p>Set the due day once. Monte Wallet pays it automatically when your bills budget has enough money.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon sand"><svg class="icon"><use href="#icon-target"></use></svg></div>
+              <h3>Savings you can’t dip into</h3>
+              <p>Lock money inside a goal until you reach the target. Your everyday spending stays separate.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon blue"><svg class="icon"><use href="#icon-bell"></use></svg></div>
+              <h3>A gentle low-balance nudge</h3>
+              <p>Choose a safety threshold. A clear warning appears before your balance gets uncomfortable.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon coral"><svg class="icon"><use href="#icon-phone"></use></svg></div>
+              <h3>Your favourite payment methods</h3>
+              <p>Connect M-Pesa, PayPal, a bank account or a crypto wallet and pick a default for quick funding.</p>
+            </article>
+
+            <article class="feature-card feature-card-wide">
+              <div class="feature-icon dark"><svg class="icon"><use href="#icon-download"></use></svg></div>
+              <div>
+                <h3>Receipts for everything</h3>
+                <p>Open any transaction, then print it or download a clean receipt for your records.</p>
+              </div>
+              <span class="receipt-sample">MW · RECEIPT<br /><strong>KES 4,500.00</strong><br /><small>Completed</small></span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="how-section section" id="how-it-works">
+        <div class="container how-grid">
+          <div class="section-heading">
+            <span class="kicker">Three tiny steps</span>
+            <h2>From empty wallet to organised in minutes.</h2>
+            <p>No complicated setup. No bank connection. You can start practising right away.</p>
+            <button class="btn btn-primary" type="button" data-open-auth="signup">
+              Create your free account
+              <svg class="icon"><use href="#icon-chevron-right"></use></svg>
+            </button>
+          </div>
+
+          <ol class="steps-list">
+            <li>
+              <span class="step-number">01</span>
+              <div>
+                <h3>Create your account</h3>
+                <p>Add your name, email and a 4-digit transaction PIN. Your wallet is saved locally.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-number">02</span>
+              <div>
+                <h3>Add money and payment methods</h3>
+                <p>Connect M-Pesa, PayPal, a bank account or crypto wallet, then simulate a push deposit.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-number">03</span>
+              <div>
+                <h3>Give every shilling a job</h3>
+                <p>Fund your bills budget, lock savings away and watch automatic payments happen on time.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="security-section section" id="security">
+        <div class="container security-card">
+          <div class="security-copy">
+            <span class="kicker light">Built for learning</span>
+            <h2>Your wallet lives in your browser.</h2>
+            <p>
+              This version is a front-end demo. It uses <strong>localStorage</strong> so your wallet survives a page refresh.
+              That makes it safe to experiment — and easy to connect to a real backend later.
+            </p>
+            <ul class="check-list">
+              <li><svg class="icon"><use href="#icon-check"></use></svg> No real money moves</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> No bank credentials requested</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> PIN is hashed before it is saved</li>
+              <li><svg class="icon"><use href="#icon-check"></use></svg> Receipts can be printed or downloaded</li>
+            </ul>
+          </div>
+          <div class="security-visual" aria-hidden="true">
+            <div class="shield-ring">
+              <svg class="icon"><use href="#icon-shield"></use></svg>
+            </div>
+            <span class="security-chip chip-one">localStorage</span>
+            <span class="security-chip chip-two">Demo mode</span>
+            <span class="security-chip chip-three">No API keys</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="cta-section section">
+        <div class="container cta-card">
+          <div>
+            <span class="kicker">Ready when you are</span>
+            <h2>Give your money a calmer home.</h2>
+            <p>Create a wallet in under a minute. The demo account is there if you just want a look around.</p>
+          </div>
+          <div class="cta-actions">
+            <button class="btn btn-lime btn-lg" type="button" data-open-auth="signup">Create account</button>
+            <button class="btn btn-dark-outline btn-lg" type="button" id="landing-demo-btn">Try the demo</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span class="brand-word">monte<span>wallet</span></span>
+          </a>
+          <p>A beginner-friendly wallet project built with HTML, CSS and JavaScript.</p>
+        </div>
+        <div class="footer-links">
+          <a href="#features">Features</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#security">Security</a>
+        </div>
+        <p class="footer-note">Demo only · No real money is moved.</p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =========================================================
+       2. LOGGED-IN APP SHELL
+       ========================================================= -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar">
+      <a class="brand brand-light sidebar-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-word">monte<span>wallet</span></span>
+      </a>
+
+      <p class="side-label">Workspace</p>
+
+      <nav class="side-nav" aria-label="Wallet navigation">
+        <button class="nav-item is-active" type="button" data-view="overview">
+          <svg class="icon"><use href="#icon-grid"></use></svg>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" type="button" data-view="activity">
+          <svg class="icon"><use href="#icon-activity"></use></svg>
+          <span>Activity</span>
+        </button>
+        <button class="nav-item" type="button" data-view="bills">
+          <svg class="icon"><use href="#icon-receipt"></use></svg>
+          <span>Bills &amp; budget</span>
+        </button>
+        <button class="nav-item" type="button" data-view="savings">
+          <svg class="icon"><use href="#icon-target"></use></svg>
+          <span>Savings</span>
+        </button>
+        <button class="nav-item" type="button" data-view="settings">
+          <svg class="icon"><use href="#icon-settings"></use></svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="side-spacer"></div>
+
+      <div class="side-tip">
+        <span class="side-tip-icon"><svg class="icon"><use href="#icon-shield"></use></svg></span>
+        <div>
+          <strong>Saved locally</strong>
+          <p>This demo keeps your wallet in this browser.</p>
+        </div>
+      </div>
+
+      <div class="side-user">
+        <span class="avatar avatar-small" id="side-avatar">MW</span>
+        <div class="side-user-copy">
+          <strong id="side-user-name">Monte User</strong>
+          <span id="side-user-email">hello@monte.app</span>
+        </div>
+        <button class="icon-btn icon-btn-dark" type="button" data-logout aria-label="Log out" title="Log out">
+          <svg class="icon"><use href="#icon-logout"></use></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <a class="brand brand-dark mobile-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="brand-word">monte<span>wallet</span></span>
+        </a>
+
+        <div class="topbar-copy">
+          <p id="top-eyebrow">Overview</p>
+          <h1 id="top-title">Good morning, Monte</h1>
+          <span id="top-subtitle">Here is what is happening with your money today.</span>
+        </div>
+
+        <div class="topbar-actions">
+          <span class="sync-chip"><span class="sync-dot"></span> Saved on this device</span>
+          <button class="icon-btn" type="button" id="top-receive-btn" aria-label="Receive money" title="Receive money">
+            <svg class="icon"><use href="#icon-arrow-down"></use></svg>
+          </button>
+          <span class="avatar" id="top-avatar">MW</span>
+          <button class="icon-btn" type="button" data-logout aria-label="Log out" title="Log out">
+            <svg class="icon"><use href="#icon-logout"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="content-wrap">
+        <!-- LOW BALANCE BANNER -->
+        <div id="low-balance-banner" class="low-balance-banner" role="alert" hidden>
+          <span class="low-balance-icon"><svg class="icon"><use href="#icon-alert"></use></svg></span>
+          <div>
+            <strong>Low balance alert</strong>
+            <p id="low-balance-text">Your balance is below your safety threshold.</p>
+          </div>
+          <button class="btn btn-small btn-dark" type="button" data-open-dialog="deposit">Add money</button>
+        </div>
+
+        <main class="content">
+          <!-- OVERVIEW -->
+          <section class="view" id="view-overview">
+            <div class="balance-card">
+              <div class="balance-card-glow"></div>
+              <div class="balance-top">
+                <div>
+                  <p class="balance-label">Available balance <span class="currency-chip" id="currency-chip">KES</span></p>
+                  <h2 class="balance-amount" id="balance-display">KES 0.00</h2>
+                  <p class="balance-note" id="balance-note">Your money is ready when you are.</p>
+                </div>
+                <span class="balance-brand">
+                  <span class="brand-mark brand-mark-lime" aria-hidden="true">
+                    <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                </span>
+              </div>
+
+              <div class="quick-actions">
+                <button class="quick-action" type="button" data-open-dialog="deposit">
+                  <span class="quick-icon"><svg class="icon"><use href="#icon-plus"></use></svg></span>
+                  <span>Add money</span>
+                </button>
+                <button class="quick-action" type="button" data-open-dialog="withdraw">
+                  <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
+                  <span>Withdraw</span>
+                </button>
+                <button class="quick-action" type="button" data-open-dialog="receive">
+                  <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+                  <span>Receive</span>
+                </button>
+                <button class="quick-action" type="button" data-view="bills">
+                  <span class="quick-icon"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+                  <span>Pay bills</span>
+                </button>
+              </div>
+
+              <div class="balance-foot">
+                <span><svg class="icon"><use href="#icon-shield"></use></svg> Simulated wallet</span>
+                <span id="balance-updated">Updated just now</span>
+              </div>
+            </div>
+
+            <div class="overview-split">
+              <section class="panel recent-panel">
+                <div class="panel-heading">
+                  <div>
+                    <span class="panel-kicker">Latest movement</span>
+                    <h2>Recent transactions</h2>
+                  </div>
+                  <button class="text-button" type="button" data-view="activity">
+                    View all <svg class="icon"><use href="#icon-chevron-right"></use></svg>
+                  </button>
+                </div>
+                <div class="transaction-list" id="recent-transactions"></div>
+              </section>
+
+              <div class="side-stack">
+                <section class="panel mini-panel budget-mini">
+                  <div class="mini-panel-head">
+                    <span class="mini-icon lime"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+                    <span class="status-pill good" id="budget-preview-status">Ready</span>
+                  </div>
+                  <p class="mini-label">Bills budget</p>
+                  <h3 id="budget-preview-amount">KES 0.00</h3>
+                  <p class="mini-note" id="budget-preview-due">Add bills and let auto-pay handle them.</p>
+                  <button class="btn btn-soft btn-full" type="button" data-view="bills">Manage bills</button>
+                </section>
+
+                <section class="panel mini-panel savings-mini">
+                  <div class="mini-panel-head">
+                    <span class="mini-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+                    <span class="mini-badge" id="savings-preview-count">0 goals</span>
+                  </div>
+                  <p class="mini-label">Locked savings</p>
+                  <h3 id="savings-preview-amount">KES 0.00</h3>
+                  <p class="mini-note">Separate from spending and bills.</p>
+                  <button class="btn btn-soft btn-full" type="button" data-view="savings">Open savings</button>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <!-- ACTIVITY -->
+          <section class="view" id="view-activity" hidden>
+            <div class="summary-grid">
+              <article class="summary-card">
+                <span class="summary-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+                <div><p>Money in this month</p><h3 id="activity-in">KES 0.00</h3></div>
+              </article>
+              <article class="summary-card">
+                <span class="summary-icon coral"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
+                <div><p>Money out this month</p><h3 id="activity-out">KES 0.00</h3></div>
+              </article>
+              <article class="summary-card">
+                <span class="summary-icon lime"><svg class="icon"><use href="#icon-swap"></use></svg></span>
+                <div><p>Moved to bills &amp; savings</p><h3 id="activity-internal">KES 0.00</h3></div>
+              </article>
+            </div>
+
+            <section class="panel activity-panel">
+              <div class="panel-heading activity-heading">
+                <div>
+                  <span class="panel-kicker">Your history</span>
+                  <h2>All activity</h2>
+                </div>
+                <div class="filter-tabs" role="group" aria-label="Filter transactions">
+                  <button class="filter-tab is-active" type="button" data-activity-filter="all">All</button>
+                  <button class="filter-tab" type="button" data-activity-filter="in">Money in</button>
+                  <button class="filter-tab" type="button" data-activity-filter="out">Money out</button>
+                  <button class="filter-tab" type="button" data-activity-filter="internal">Transfers</button>
+                </div>
+              </div>
+              <div class="transaction-list" id="activity-list"></div>
+            </section>
+          </section>
+
+          <!-- BILLS -->
+          <section class="view" id="view-bills" hidden>
+            <div class="view-intro">
+              <div>
+                <span class="kicker">Put bills in their own corner</span>
+                <h2>Bills budget &amp; automatic payments</h2>
+                <p>Move money into the bills budget. When a bill is due, Monte Wallet pays it if the budget can cover it.</p>
+              </div>
+              <button class="btn btn-primary" type="button" data-open-dialog="allocate">
+                <svg class="icon"><use href="#icon-plus"></use></svg> Fund budget
+              </button>
+            </div>
+
+            <section class="bills-budget-card">
+              <div class="bills-budget-main">
+                <span class="bills-budget-icon"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+                <div>
+                  <p>Bills budget available</p>
+                  <h2 id="bills-budget-display">KES 0.00</h2>
+                  <span>Auto-pay checks this balance before paying.</span>
+                </div>
+              </div>
+              <div class="bills-budget-stats">
+                <div><span>Active bills</span><strong id="bills-count">0</strong></div>
+                <div><span>Monthly total</span><strong id="bills-monthly-total">KES 0.00</strong></div>
+                <div><span>Next due</span><strong id="bills-next-due">None yet</strong></div>
+              </div>
+            </section>
+
+            <section class="panel bills-panel">
+              <div class="panel-heading">
+                <div>
+                  <span class="panel-kicker">Recurring payments</span>
+                  <h2>Your bills</h2>
+                </div>
+                <button class="btn btn-soft" type="button" data-open-dialog="bill">
+                  <svg class="icon"><use href="#icon-plus"></use></svg> Add bill
+                </button>
+              </div>
+              <div class="bill-list" id="bills-list"></div>
+            </section>
+          </section>
+
+          <!-- SAVINGS -->
+          <section class="view" id="view-savings" hidden>
+            <div class="view-intro">
+              <div>
+                <span class="kicker">Out of sight, still yours</span>
+                <h2>Locked savings goals</h2>
+                <p>Savings live separately from your spending money and bills budget. Contribute until you reach the target.</p>
+              </div>
+              <button class="btn btn-primary" type="button" data-open-dialog="goal">
+                <svg class="icon"><use href="#icon-plus"></use></svg> New goal
+              </button>
+            </div>
+
+            <div class="savings-summary">
+              <div>
+                <span class="summary-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+                <div><p>Total locked away</p><h3 id="savings-total-display">KES 0.00</h3></div>
+              </div>
+              <span class="savings-summary-note" id="savings-goals-count">0 active goals</span>
+            </div>
+
+            <div class="goals-grid" id="goals-list"></div>
+          </section>
+
+          <!-- SETTINGS -->
+          <section class="view" id="view-settings" hidden>
+            <div class="view-intro">
+              <div>
+                <span class="kicker">Make it feel like yours</span>
+                <h2>Account &amp; settings</h2>
+                <p>Update your profile, transaction PIN, payment methods and wallet preferences.</p>
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <section class="panel settings-card" id="profile-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Personal details</span>
+                    <h2>Profile</h2>
+                  </div>
+                  <span class="avatar" id="profile-avatar">MW</span>
+                </div>
+                <form id="profile-form" class="stack-form" novalidate>
+                  <label class="field">
+                    <span>Full name</span>
+                    <input type="text" id="profile-name" autocomplete="name" maxlength="60" required />
+                  </label>
+                  <label class="field">
+                    <span>Email address</span>
+                    <input type="email" id="profile-email" autocomplete="email" maxlength="120" required />
+                  </label>
+                  <p class="form-hint">Member since <span id="profile-since">today</span></p>
+                  <p class="form-error" id="profile-error" role="alert" hidden></p>
+                  <button class="btn btn-dark" type="submit">Save profile</button>
+                </form>
+              </section>
+
+              <section class="panel settings-card" id="security-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Keep it private</span>
+                    <h2>Transaction PIN</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+                </div>
+                <form id="pin-form" class="stack-form" novalidate>
+                  <label class="field">
+                    <span>Current PIN</span>
+                    <input type="password" id="current-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                  </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>New PIN</span>
+                      <input type="password" id="new-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                    </label>
+                    <label class="field">
+                      <span>Confirm new PIN</span>
+                      <input type="password" id="confirm-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                    </label>
+                  </div>
+                  <p class="form-hint">Your PIN is hashed before it is stored in localStorage.</p>
+                  <p class="form-error" id="pin-error" role="alert" hidden></p>
+                  <button class="btn btn-dark" type="submit">Update PIN</button>
+                </form>
+              </section>
+
+              <section class="panel settings-card methods-card" id="methods-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Where money comes and goes</span>
+                    <h2>Payment methods</h2>
+                  </div>
+                  <button class="btn btn-soft btn-small" type="button" id="add-method-btn">
+                    <svg class="icon"><use href="#icon-plus"></use></svg> Add
+                  </button>
+                </div>
+                <div class="method-list" id="methods-list"></div>
+              </section>
+
+              <section class="panel settings-card" id="preferences-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">How the wallet behaves</span>
+                    <h2>Wallet settings</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-settings"></use></svg></span>
+                </div>
+                <form id="preferences-form" class="stack-form" novalidate>
+                  <label class="field">
+                    <span>Currency display</span>
+                    <select id="currency-select">
+                      <option value="KES">KES — Kenyan shilling</option>
+                      <option value="USD">USD — US dollar</option>
+                      <option value="EUR">EUR — Euro</option>
+                      <option value="GBP">GBP — British pound</option>
+                    </select>
+                  </label>
+                  <p class="form-hint">Balances are stored in KES. This changes the display only, using fixed demo rates.</p>
+
+                  <label class="field">
+                    <span>Low-balance threshold (KES)</span>
+                    <input type="number" id="low-balance-input" min="0" max="1000000" step="1" />
+                  </label>
+
+                  <label class="switch-row">
+                    <span>
+                      <strong>Low-balance alerts</strong>
+                      <small>Show a banner when the balance drops below your threshold.</small>
+                    </span>
+                    <input type="checkbox" id="alerts-toggle" />
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </label>
+
+                  <p class="form-error" id="prefs-error" role="alert" hidden></p>
+                  <button class="btn btn-dark" type="submit">Save settings</button>
+                </form>
+              </section>
+            </div>
+
+            <div class="settings-footer">
+              <p><svg class="icon"><use href="#icon-shield"></use></svg> This demo stores everything in this browser only.</p>
+              <button class="btn btn-outline btn-small" type="button" data-logout>
+                <svg class="icon"><use href="#icon-logout"></use></svg> Log out
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       3. AUTH DIALOG
+       ========================================================= -->
+  <dialog class="dialog auth-dialog" id="auth-dialog" aria-labelledby="auth-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+
+    <div class="auth-brand">
+      <span class="brand-mark brand-mark-dark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="brand-word">monte<span>wallet</span></span>
+    </div>
+
+    <h2 id="auth-title">Welcome back.</h2>
+    <p class="dialog-subtitle" id="auth-subtitle">Log in to pick up where you left off.</p>
+
+    <div class="auth-tabs" role="tablist" aria-label="Account access">
+      <button class="auth-tab is-active" type="button" role="tab" data-auth-mode="login" aria-selected="true">Log in</button>
+      <button class="auth-tab" type="button" role="tab" data-auth-mode="signup" aria-selected="false">Create account</button>
+    </div>
+
+    <form id="auth-form" class="stack-form" novalidate>
+      <label class="field" id="auth-name-row" hidden>
+        <span>Full name</span>
+        <input type="text" id="auth-name" autocomplete="name" maxlength="60" placeholder="e.g. Alex Monte" />
+      </label>
+
+      <label class="field">
+        <span>Email address</span>
+        <input type="email" id="auth-email" autocomplete="email" maxlength="120" placeholder="you@example.com" required />
+      </label>
+
+      <label class="field">
+        <span>4-digit transaction PIN</span>
+        <input type="password" id="auth-pin" inputmode="numeric" autocomplete="current-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
+      </label>
+
+      <p class="form-hint" id="auth-pin-hint">The PIN you chose when you created your wallet.</p>
+      <p class="form-error" id="auth-error" role="alert" hidden></p>
+
+      <button class="btn btn-primary btn-full" type="submit" id="auth-submit">Log in</button>
+    </form>
+
+    <div class="auth-divider"><span>or</span></div>
+
+    <button class="btn btn-outline btn-full" type="button" id="demo-login-btn">
+      <svg class="icon"><use href="#icon-spark"></use></svg> Explore the demo account
+    </button>
+
+    <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Demo only. Your data stays in this browser.</p>
+  </dialog>
+
+  <!-- =========================================================
+       4. DEPOSIT DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="deposit-dialog" aria-labelledby="deposit-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+    <h2 id="deposit-title">Add money</h2>
+    <p class="dialog-subtitle">Choose a connected method. We will simulate a push payment request.</p>
+
+    <form id="deposit-form" class="stack-form" novalidate>
+      <fieldset class="field-group">
+        <legend>Pay from</legend>
+        <div class="method-picker" id="deposit-methods"></div>
+      </fieldset>
+
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="deposit-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Note <small>(optional)</small></span>
+        <input type="text" id="deposit-note" maxlength="80" placeholder="e.g. Weekly top-up" />
+      </label>
+
+      <div class="pay-status" id="deposit-status" hidden>
+        <span class="spinner"></span>
+        <div>
+          <strong>Push request sent</strong>
+          <p id="deposit-status-text">Approve the prompt on your phone. This demo completes automatically.</p>
+        </div>
+      </div>
+
+      <p class="form-hint" id="deposit-balance-hint">Funds are added instantly after the simulated prompt.</p>
+      <p class="form-error" id="deposit-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="deposit-submit">Send push request</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       5. WITHDRAW DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="withdraw-dialog" aria-labelledby="withdraw-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
+    <h2 id="withdraw-title">Withdraw money</h2>
+    <p class="dialog-subtitle">Move money from your wallet to a connected payment method.</p>
+
+    <form id="withdraw-form" class="stack-form" novalidate>
+      <p class="balance-hint" id="withdraw-balance-hint">Available: KES 0.00</p>
+
+      <fieldset class="field-group">
+        <legend>Send to</legend>
+        <div class="method-picker" id="withdraw-methods"></div>
+      </fieldset>
+
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="withdraw-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>4-digit transaction PIN</span>
+        <input type="password" id="withdraw-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
+      </label>
+
+      <label class="field">
+        <span>Note <small>(optional)</small></span>
+        <input type="text" id="withdraw-note" maxlength="80" placeholder="e.g. School transport" />
+      </label>
+
+      <p class="form-hint">The PIN is checked before any money leaves your wallet.</p>
+      <p class="form-error" id="withdraw-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="withdraw-submit">Confirm withdrawal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       6. RECEIVE DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="receive-dialog" aria-labelledby="receive-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon green"><svg class="icon"><use href="#icon-plus"></use></svg></span>
+    <h2 id="receive-title">Receive money</h2>
+    <p class="dialog-subtitle">Record an incoming transfer from a friend or a side-hustle platform.</p>
+
+    <form id="receive-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Money is coming from</span>
+        <select id="receive-source">
+          <option value="Friend">A friend or family member</option>
+          <option value="Loggy3">Loggy3 payout</option>
+          <option value="Side-hustle">Another side-hustle platform</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Sender or platform name</span>
+        <input type="text" id="receive-sender" maxlength="60" placeholder="e.g. Brian or Loggy3" required />
+      </label>
+
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="receive-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Note <small>(optional)</small></span>
+        <input type="text" id="receive-note" maxlength="80" placeholder="e.g. Design gig payout" />
+      </label>
+
+      <p class="form-error" id="receive-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Add to wallet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       7. ALLOCATE TO BILLS BUDGET DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="allocate-dialog" aria-labelledby="allocate-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+    <h2 id="allocate-title">Fund bills budget</h2>
+    <p class="dialog-subtitle">Move money out of your available balance and set it aside for bills.</p>
+
+    <form id="allocate-form" class="stack-form" novalidate>
+      <p class="balance-hint" id="allocate-balance-hint">Available: KES 0.00</p>
+
+      <label class="field">
+        <span>Amount to set aside</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="allocate-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <p class="form-hint">Auto-pay can only use money inside the bills budget.</p>
+      <p class="form-error" id="allocate-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Move to bills budget</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       8. ADD / EDIT BILL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="bill-dialog" aria-labelledby="bill-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-calendar"></use></svg></span>
+    <h2 id="bill-dialog-title">Add a recurring bill</h2>
+    <p class="dialog-subtitle">Monte Wallet checks your bills budget on the due day each month.</p>
+
+    <form id="bill-form" class="stack-form" novalidate>
+      <input type="hidden" id="bill-id" />
+
+      <label class="field">
+        <span>Bill name</span>
+        <input type="text" id="bill-name" maxlength="60" placeholder="e.g. Electricity token" required />
+      </label>
+
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="bill-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Due day of the month</span>
+        <input type="number" id="bill-due-day" min="1" max="31" step="1" placeholder="e.g. 25" required />
+      </label>
+
+      <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month.</p>
+      <p class="form-error" id="bill-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="bill-submit">Save bill</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       9. SAVINGS GOAL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="goal-dialog" aria-labelledby="goal-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-target"></use></svg></span>
+    <h2 id="goal-title">Create a savings goal</h2>
+    <p class="dialog-subtitle">Give this goal a name and a target. You can add money whenever you are ready.</p>
+
+    <form id="goal-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Goal name</span>
+        <input type="text" id="goal-name" maxlength="60" placeholder="e.g. Emergency fund" required />
+      </label>
+
+      <label class="field">
+        <span>Target amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="goal-target" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <p class="form-hint">Locked savings are separate from your available balance and bills budget.</p>
+      <p class="form-error" id="goal-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Create goal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       10. ADD TO GOAL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="contribute-dialog" aria-labelledby="contribute-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="contribute-title">Add to savings</h2>
+    <p class="dialog-subtitle" id="contribute-goal-name">Goal</p>
+
+    <form id="contribute-form" class="stack-form" novalidate>
+      <input type="hidden" id="contribute-goal-id" />
+      <p class="balance-hint" id="contribute-remaining">Remaining to target: KES 0.00</p>
+
+      <label class="field">
+        <span>Amount to lock away</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="contribute-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <p class="form-hint">This money leaves your available balance until the goal is complete.</p>
+      <p class="form-error" id="contribute-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Lock into goal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       11. ADD PAYMENT METHOD DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="method-dialog" aria-labelledby="method-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon blue"><svg class="icon"><use href="#icon-phone"></use></svg></span>
+    <h2 id="method-title">Add a payment method</h2>
+    <p class="dialog-subtitle">Connect a method you would like to use for deposits and withdrawals.</p>
+
+    <form id="method-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Payment type</span>
+        <select id="method-type">
+          <option value="mpesa">M-Pesa</option>
+          <option value="paypal">PayPal</option>
+          <option value="bank">Bank account</option>
+          <option value="crypto">Crypto wallet</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span id="method-detail-label">M-Pesa phone number</span>
+        <input type="text" id="method-detail" maxlength="120" placeholder="e.g. 0712 345 678" required />
+      </label>
+
+      <label class="field">
+        <span>Nickname <small>(optional)</small></span>
+        <input type="text" id="method-nickname" maxlength="40" placeholder="e.g. My Safaricom line" />
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" id="method-default" />
+        <span>Make this my default payment method</span>
+      </label>
+
+      <p class="form-hint">This is a demo. No account numbers are verified.</p>
+      <p class="form-error" id="method-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save method</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       12. RECEIPT DIALOG
+       ========================================================= -->
+  <dialog class="dialog receipt-dialog" id="receipt-dialog" aria-labelledby="receipt-title">
+    <button class="dialog-close receipt-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+
+    <div class="receipt-paper" id="receipt-content">
+      <h2 id="receipt-title">Transaction receipt</h2>
+    </div>
+
+    <div class="receipt-actions">
+      <button class="btn btn-outline" type="button" id="download-receipt">
+        <svg class="icon"><use href="#icon-download"></use></svg> Download
+      </button>
+      <button class="btn btn-dark" type="button" id="print-receipt">
+        <svg class="icon"><use href="#icon-print"></use></svg> Print
+      </button>
+    </div>
+  </dialog>
+
+  <!-- Toast messages appear here. -->
+  <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

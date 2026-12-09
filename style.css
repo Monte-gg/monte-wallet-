@@ -4098,24 +4098,41 @@ input[type="number"]::-webkit-inner-spin-button {
 .brand-logo {
   height: 36px;
   width: auto;
-  max-width: 190px;
+  max-width: 100%;
   object-fit: contain;
-  border-radius: 10px;
+  display: block;
+}
+
+.logo-for-dark {
+  display: none;
+}
+
+html[data-theme="dark"] .logo-for-light {
+  display: none;
+}
+
+html[data-theme="dark"] .logo-for-dark {
+  display: block;
 }
 
 .brand-logo-sidebar {
   height: 34px;
-  padding: 4px 10px;
-  background: rgb(255 255 255 / 94%);
-  border-radius: 12px;
+  width: auto;
+  max-width: 100%;
 }
 
 .brand-logo-mobile {
-  height: 30px;
+  height: 28px;
 }
 
 .brand-logo-auth {
   height: 40px;
+}
+
+.balance-brand-icon {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
 }
 
 .theme-toggle-btn .icon-sun {
@@ -4280,12 +4297,6 @@ html[data-theme="dark"] {
   --shadow-sm: 0 6px 20px rgb(0 0 0 / 28%);
   --shadow-md: 0 18px 50px rgb(0 0 0 / 42%);
   --shadow-lg: 0 30px 90px rgb(0 0 0 / 56%);
-}
-
-html[data-theme="dark"] .brand-logo {
-  padding: 4px 10px;
-  background: rgb(255 255 255 / 94%);
-  border-radius: 12px;
 }
 
 html[data-theme="dark"] .site-header,

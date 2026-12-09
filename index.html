@@ -7,7 +7,7 @@
   <meta name="description" content="Monte Wallet — track your everyday money, pay bills on time, grow locked savings and download PDF receipts." />
   <title>Monte Wallet — Your everyday money, in one calm place</title>
 
-  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="icon" type="image/png" href="logo-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -66,7 +66,8 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
-          <img src="logo.png" alt="Monte Wallet" class="brand-logo" />
+          <img src="logo.png" alt="Monte Wallet" class="brand-logo logo-for-light" />
+          <img src="logo-dark.png" alt="Monte Wallet" class="brand-logo logo-for-dark" />
         </a>
 
         <nav class="site-nav" aria-label="Main navigation">
@@ -300,7 +301,8 @@
       <div class="container footer-inner">
         <div>
           <a class="brand brand-dark" href="#" aria-label="Monte Wallet home">
-            <img src="logo.png" alt="Monte Wallet" class="brand-logo" />
+            <img src="logo.png" alt="Monte Wallet" class="brand-logo logo-for-light" />
+            <img src="logo-dark.png" alt="Monte Wallet" class="brand-logo logo-for-dark" />
           </a>
           <p>Your everyday money, bills, savings and PDF receipts in one calm place.</p>
         </div>
@@ -320,7 +322,7 @@
   <div id="app-shell" class="app-shell" hidden>
     <aside class="sidebar">
       <a class="brand brand-light sidebar-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
-        <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-sidebar" />
+        <img src="logo-dark.png" alt="Monte Wallet" class="brand-logo brand-logo-sidebar" />
       </a>
 
       <p class="side-label">Workspace</p>
@@ -377,7 +379,8 @@
     <div class="app-main">
       <header class="topbar">
         <a class="brand brand-dark mobile-brand" href="#" data-view="overview" aria-label="Monte Wallet dashboard">
-          <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-mobile" />
+          <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-mobile logo-for-light" />
+          <img src="logo-dark.png" alt="Monte Wallet" class="brand-logo brand-logo-mobile logo-for-dark" />
         </a>
 
         <div class="topbar-copy">
@@ -425,9 +428,7 @@
                   <p class="balance-note" id="balance-note">Your money is ready when you are.</p>
                 </div>
                 <span class="balance-brand">
-                  <span class="brand-mark brand-mark-lime" aria-hidden="true">
-                    <svg viewBox="0 0 32 32"><path d="M7 24V9l9 10 9-10v15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  </span>
+                  <img src="logo-icon.png" alt="Monte Wallet" class="balance-brand-icon" />
                 </span>
               </div>
 
@@ -451,7 +452,7 @@
               </div>
 
               <div class="balance-foot">
-                <span><svg class="icon"><use href="#icon-shield"></use></svg> Simulated wallet</span>
+                <span><svg class="icon"><use href="#icon-shield"></use></svg> Cloud synced wallet</span>
                 <span id="balance-updated">Updated just now</span>
               </div>
             </div>
@@ -789,7 +790,8 @@
     </button>
 
     <div class="auth-brand">
-      <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-auth" />
+      <img src="logo.png" alt="Monte Wallet" class="brand-logo brand-logo-auth logo-for-light" />
+      <img src="logo-dark.png" alt="Monte Wallet" class="brand-logo brand-logo-auth logo-for-dark" />
     </div>
 
     <h2 id="auth-title">Welcome back.</h2>

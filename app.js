@@ -1,11 +1,11 @@
 /* =========================================================
    MONTE WALLET — APP.JS
-   A beginner-friendly, front-end-only wallet demo.
+   Wallet dashboard with local demo flows and server-side ProwlPay payments.
 
    BIG IDEA:
-   1. Users are saved inside localStorage as one object.
-   2. The logged-in email is saved as the "session".
-   3. Every change calls saveCurrentUser() and renderAll().
+   1. The browser caches wallet state and the logged-in session.
+   2. Live ProwlPay deposits and withdrawals are handled by the backend.
+   3. Local demo changes call saveCurrentUser() and renderAll().
    ========================================================= */
 
 (() => {
@@ -27,6 +27,7 @@
     users: "monteWallet.users.v1",
     session: "monteWallet.session.v1",
     token: "monteWallet.token.v1",
+    withdrawalRequests: "monteWallet.withdrawalRequests.v1",
     theme: "monteWallet.theme.v1"
   };
 
@@ -131,6 +132,11 @@
       lastChecked: null
     }
   };
+
+  let withdrawFeeTimer = null;
+  let withdrawFeeRequestId = 0;
+  let withdrawalRequest = null;
+  const withdrawalPolls = new Set();
 
   /* ---------- 3. Tiny helpers ---------- */
 
@@ -318,6 +324,36 @@
     }
   }
 
+  function readWithdrawalRequest(email) {
+    try {
+      const requests = JSON.parse(localStorage.getItem(STORAGE.withdrawalRequests) || "{}");
+      return requests[email.trim().toLowerCase()] || null;
+    } catch (error) {
+      console.warn("Could not read the pending withdrawal request:", error);
+      return null;
+    }
+  }
+
+  function writeWithdrawalRequest(email, request) {
+    try {
+      const requests = JSON.parse(localStorage.getItem(STORAGE.withdrawalRequests) || "{}");
+      requests[email.trim().toLowerCase()] = request;
+      localStorage.setItem(STORAGE.withdrawalRequests, JSON.stringify(requests));
+    } catch (error) {
+      console.warn("Could not save the pending withdrawal request:", error);
+    }
+  }
+
+  function clearWithdrawalRequest(email) {
+    try {
+      const requests = JSON.parse(localStorage.getItem(STORAGE.withdrawalRequests) || "{}");
+      delete requests[email.trim().toLowerCase()];
+      localStorage.setItem(STORAGE.withdrawalRequests, JSON.stringify(requests));
+    } catch (error) {
+      console.warn("Could not clear the pending withdrawal request:", error);
+    }
+  }
+
   function saveCurrentUser() {
     if (!state.user || state.isGuest) return;
     const users = loadUsers();
@@ -447,10 +483,13 @@
     state.syncTimer = window.setTimeout(async () => {
       state.syncTimer = null;
       if (!state.user) return;
+      const email = state.user.email;
+      const userId = state.user.id;
+      const submittedWallet = JSON.stringify(state.user.wallet);
       const syncRes = await apiFetch("/api/wallet/sync", {
         method: "PUT",
         body: {
-          email: state.user.email,
+          email,
           fullName: state.user.fullName,
           phone: state.user.phone || "",
           country: state.user.country || "Kenya",
@@ -461,8 +500,43 @@
         },
         timeoutMs: 10_000
       });
-      if (syncRes.ok && syncRes.data?.token) {
-        saveAuthToken(syncRes.data.token);
+      if (syncRes.ok && syncRes.data?.user?.wallet) {
+        if (syncRes.data.token) saveAuthToken(syncRes.data.token);
+        if (
+          state.user?.id === userId &&
+          JSON.stringify(state.user.wallet) === submittedWallet
+        ) {
+          state.user = syncRes.data.user;
+          const currentUsers = loadUsers();
+          currentUsers[state.user.email.trim().toLowerCase()] = state.user;
+          writeUsers(currentUsers);
+          renderAll();
+        } else if (state.user?.id === userId) {
+          scheduleBackendSync();
+        }
+      } else if (syncRes.status === 409 && syncRes.data?.user?.wallet) {
+        if (state.user?.id === userId) {
+          state.user = syncRes.data.user;
+          const currentUsers = loadUsers();
+          currentUsers[state.user.email.trim().toLowerCase()] = state.user;
+          writeUsers(currentUsers);
+          renderAll();
+          showToast(
+            "Wallet refreshed",
+            "A newer server update was applied. Please retry your last wallet change.",
+            "info"
+          );
+        }
+      } else {
+        console.error(
+          "Wallet sync failed:",
+          syncRes.data?.error || `HTTP ${syncRes.status || "network error"}`
+        );
+        showToast(
+          "Wallet sync failed",
+          "Your wallet could not be verified with the server. Try again before making a withdrawal.",
+          "error"
+        );
       }
     }, 800);
   }
@@ -912,7 +986,18 @@
     state.activeView = "overview";
     switchView("overview", { scroll: false });
     renderAll();
-    if (!state.isGuest) processDueBills();
+    if (!state.isGuest) {
+      processDueBills();
+      scheduleBackendSync();
+      (state.user.wallet.transactions || [])
+        .filter(
+          (transaction) =>
+            transaction?.type === "withdrawal" &&
+            transaction?.payoutProvider === "prowlpay" &&
+            String(transaction.status || "").toUpperCase() === "PROCESSING"
+        )
+        .forEach((transaction) => pollWithdrawalStatus(transaction.reference));
+    }
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
@@ -1783,10 +1868,68 @@
     prepareMethodPicker("withdraw-methods", state.user.wallet.methods);
     $("#withdraw-form").reset();
     clearFormError("withdraw-error");
+    withdrawalRequest = readWithdrawalRequest(state.user.email);
     $("#withdraw-balance-hint").textContent = `Available: ${formatMoney(
       state.user.wallet.balance
     )}`;
     openDialog("withdraw-dialog");
+    updateWithdrawFeePreview();
+  }
+
+  function getSelectedWithdrawMethod() {
+    const methodId = $("input[name='withdraw-methods-choice']:checked")?.value;
+    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
+  }
+
+  function updateWithdrawFeePreview() {
+    const preview = $("#withdraw-fee-breakdown");
+    if (!preview) return;
+
+    if (withdrawFeeTimer) {
+      window.clearTimeout(withdrawFeeTimer);
+      withdrawFeeTimer = null;
+    }
+
+    const requestId = ++withdrawFeeRequestId;
+    const method = getSelectedWithdrawMethod();
+    const amountInput = $("#withdraw-amount");
+    const rawAmount = String(amountInput?.value || "").trim();
+    preview.dataset.amount = "";
+    preview.dataset.total = "";
+
+    if (method?.type !== "mpesa" || !rawAmount) {
+      preview.hidden = true;
+      preview.textContent = "";
+      return;
+    }
+
+    const amount = Number(rawAmount);
+    preview.hidden = false;
+    if (!Number.isInteger(amount) || amount < 10) {
+      preview.textContent = "Enter a whole amount of at least KES 10 to see the ProwlPay fee.";
+      return;
+    }
+
+    preview.textContent = "Calculating the exact ProwlPay fee…";
+    withdrawFeeTimer = window.setTimeout(async () => {
+      withdrawFeeTimer = null;
+      const quote = await apiFetch(
+        `/api/prowlpay/withdraw-fee?amount=${encodeURIComponent(String(amount))}`
+      );
+      if (requestId !== withdrawFeeRequestId) return;
+
+      if (!quote.ok || !quote.data?.ok) {
+        preview.textContent =
+          quote.data?.error || "Could not load the withdrawal fee. Please try again.";
+        return;
+      }
+
+      preview.dataset.amount = String(amount);
+      preview.dataset.total = String(quote.data.total);
+      preview.textContent = `Withdrawal: ${formatMoney(quote.data.amount)} · ProwlPay fee: ${formatMoney(
+        quote.data.fee
+      )} · Total deducted: ${formatMoney(quote.data.total)}`;
+    }, 250);
   }
 
   function openReceiveDialog() {
@@ -1893,6 +2036,8 @@
     $("#method-type").addEventListener("change", updateMethodFieldHelp);
     $("#deposit-methods")?.addEventListener("change", updateMpesaFeeBreakdown);
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
+    $("#withdraw-methods")?.addEventListener("change", updateWithdrawFeePreview);
+    $("#withdraw-amount")?.addEventListener("input", updateWithdrawFeePreview);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
 
@@ -2837,6 +2982,17 @@
 
     const completeDeposit = (depositNote, externalReference = "") => {
       if (!state.user) return;
+      if (!state.isGuest) {
+        $("#deposit-dialog").close();
+        renderAll();
+        showToast(
+          "Demo payment only",
+          "This payment method is not connected to a live provider. No money was added.",
+          "info"
+        );
+        resetDepositUi();
+        return;
+      }
       state.user.wallet.balance = round2(state.user.wallet.balance + amount);
       const transaction = addTransaction(state.user, {
         type: "deposit",
@@ -2996,10 +3152,13 @@
     event.preventDefault();
     clearFormError("withdraw-error");
 
-    const methodId = $("input[name='withdraw-methods-choice']:checked")?.value;
-    const method = state.user.wallet.methods.find((item) => item.id === methodId);
+    const method = getSelectedWithdrawMethod();
     if (!method) {
       setFormError("withdraw-error", "Choose where the money should go.");
+      return;
+    }
+    if (method.type !== "mpesa") {
+      setFormError("withdraw-error", "Live withdrawals are currently available only to M-Pesa.");
       return;
     }
 
@@ -3010,8 +3169,20 @@
     }
 
     const amount = amountResult.value;
-    if (amount > state.user.wallet.balance) {
-      setFormError("withdraw-error", "That is more than your available balance.");
+    if (!Number.isInteger(amount) || amount < 10) {
+      setFormError("withdraw-error", "Enter a whole KES amount of at least KES 10.");
+      return;
+    }
+
+    const feePreview = $("#withdraw-fee-breakdown");
+    const total = Number(feePreview?.dataset.total);
+    if (feePreview?.dataset.amount !== String(amount) || !Number.isFinite(total)) {
+      updateWithdrawFeePreview();
+      setFormError("withdraw-error", "Wait for the exact withdrawal fee to load before confirming.");
+      return;
+    }
+    if (total > state.user.wallet.balance) {
+      setFormError("withdraw-error", "The amount plus the ProwlPay fee exceeds your available balance.");
       return;
     }
 
@@ -3027,40 +3198,137 @@
 
     try {
       const pinHash = await hashPin(pin);
-      if (pinHash !== state.user.pinHash) {
-        setFormError("withdraw-error", "Incorrect transaction PIN. Money was not moved.");
+      const note = $("#withdraw-note").value.trim();
+      const fingerprint = JSON.stringify([amount, method.detail, note]);
+      if (!withdrawalRequest || withdrawalRequest.fingerprint !== fingerprint) {
+        withdrawalRequest = {
+          fingerprint,
+          key: uid("withdraw")
+        };
+        writeWithdrawalRequest(state.user.email, withdrawalRequest);
+      }
+
+      submit.textContent = "Sending withdrawal...";
+      const response = await apiFetch("/api/prowlpay/withdraw", {
+        method: "POST",
+        headers: { "Idempotency-Key": withdrawalRequest.key },
+        body: {
+          amount,
+          phone: method.detail,
+          note,
+          pinHash
+        },
+        timeoutMs: 40_000
+      });
+
+      if (response.data?.user?.wallet) {
+        state.user = response.data.user;
+        const users = loadUsers();
+        users[state.user.email.trim().toLowerCase()] = state.user;
+        writeUsers(users);
+      }
+
+      if (!response.ok || !response.data?.ok) {
+        if (response.data?.transaction?.status === "Failed") {
+          withdrawalRequest = null;
+          clearWithdrawalRequest(state.user.email);
+          renderAll();
+          $("#withdraw-dialog").close();
+          showToast(
+            "Withdrawal rejected",
+            `${response.data.error || "ProwlPay rejected the transfer. Your wallet was refunded."} Ref ${response.data.transaction.reference}.`,
+            "error"
+          );
+          return;
+        }
+        setFormError(
+          "withdraw-error",
+          response.data?.error ||
+            (response.networkError
+              ? "The request could not be confirmed. Retry this same withdrawal to safely check its status."
+              : "Could not submit the withdrawal. Please try again.")
+        );
         return;
       }
 
-      const note = $("#withdraw-note").value.trim();
-      const meta = METHOD_META[method.type] || METHOD_META.mpesa;
-      state.user.wallet.balance = round2(state.user.wallet.balance - amount);
-
-      const transaction = addTransaction(state.user, {
-        type: "withdrawal",
-        direction: "out",
-        title: `Withdrawal to ${meta.label}`,
-        amount,
-        method: method.name,
-        category: "Withdrawal",
-        note: note || "Withdrawal from Monte Wallet"
-      });
-
-      saveCurrentUser();
+      withdrawalRequest = null;
+      clearWithdrawalRequest(state.user.email);
       $("#withdraw-dialog").close();
       renderAll();
-      showToast(
-        "Withdrawal complete",
-        `${formatMoney(amount)} is on its way to ${method.name}. Ref ${transaction.reference}.`,
-        "success"
-      );
+      const transaction = response.data.transaction;
+      const reference = transaction?.reference || "";
+      if (response.data.status === "completed") {
+        showToast(
+          "Withdrawal complete",
+          `${formatMoney(amount)} was sent to ${method.name}. Ref ${reference}.`,
+          "success"
+        );
+      } else {
+        showToast(
+          "Withdrawal processing",
+          `ProwlPay is confirming the M-Pesa transfer. Your receipt will update automatically. Ref ${reference}.`,
+          "info"
+        );
+        if (reference) pollWithdrawalStatus(reference);
+      }
     } catch (error) {
       console.error(error);
-      setFormError("withdraw-error", "Could not check the PIN. Please try again.");
+      setFormError("withdraw-error", "Could not submit the withdrawal. Please try again.");
     } finally {
       submit.disabled = false;
       submit.textContent = "Confirm withdrawal";
     }
+  }
+
+  async function pollWithdrawalStatus(reference, attempt = 0) {
+    if (!reference || withdrawalPolls.has(reference)) return;
+    withdrawalPolls.add(reference);
+
+    const check = async (count) => {
+      if (count >= 30) {
+        withdrawalPolls.delete(reference);
+        return;
+      }
+
+      const response = await apiFetch(
+        `/api/prowlpay/withdraw/${encodeURIComponent(reference)}/status`,
+        { timeoutMs: 20_000 }
+      );
+      if (response.data?.user?.wallet) {
+        state.user = response.data.user;
+        const users = loadUsers();
+        users[state.user.email.trim().toLowerCase()] = state.user;
+        writeUsers(users);
+        renderAll();
+      }
+
+      const status = String(
+        response.data?.status || response.data?.transaction?.status || ""
+      ).toLowerCase();
+      if (status === "completed" || status === "failed") {
+        withdrawalPolls.delete(reference);
+        if (status === "completed") {
+          showToast("Withdrawal complete", `M-Pesa confirmed the transfer. Ref ${reference}.`, "success");
+        } else {
+          showToast("Withdrawal failed", `The transfer failed and the wallet was refunded. Ref ${reference}.`, "error");
+        }
+        return;
+      }
+
+      if (!response.ok && response.status !== 502 && response.status !== 0) {
+        withdrawalPolls.delete(reference);
+        showToast(
+          "Withdrawal status unavailable",
+          response.data?.error || "Check the withdrawal receipt again later.",
+          "error"
+        );
+        return;
+      }
+
+      window.setTimeout(() => check(count + 1), 3000);
+    };
+
+    await check(attempt);
   }
 
   /* ---------- 18. Receive ---------- */
@@ -3068,6 +3336,13 @@
   function handleReceiveSubmit(event) {
     event.preventDefault();
     clearFormError("receive-error");
+    if (!state.isGuest) {
+      setFormError(
+        "receive-error",
+        "Incoming transfers are not connected to a live provider yet. No funds were added."
+      );
+      return;
+    }
 
     const source = $("#receive-source").value;
     const sender = $("#receive-sender").value.trim();
@@ -3642,6 +3917,20 @@
         <div class="receipt-line"><span>Payment method</span><strong>${escapeHtml(
           transaction.method || "Monte Wallet"
         )}</strong></div>
+        ${
+          Number.isFinite(Number(transaction.serviceFee))
+            ? `<div class="receipt-line"><span>Service fee</span><strong>${escapeHtml(
+                formatMoney(transaction.serviceFee)
+              )}</strong></div>`
+            : ""
+        }
+        ${
+          Number.isFinite(Number(transaction.totalCharged))
+            ? `<div class="receipt-line"><span>Total deducted</span><strong>${escapeHtml(
+                formatMoney(transaction.totalCharged)
+              )}</strong></div>`
+            : ""
+        }
         <div class="receipt-line"><span>Account</span><strong>${escapeHtml(
           state.user.fullName
         )}<br />${escapeHtml(state.user.email)}</strong></div>
@@ -3710,6 +3999,12 @@
       ["Email", user.email || "-"],
       ["Phone", user.phone || "-"],
       ["Country", user.country || "Kenya"],
+      ...(Number.isFinite(Number(transaction.serviceFee))
+        ? [["Service Fee", formatMoney(transaction.serviceFee)]]
+        : []),
+      ...(Number.isFinite(Number(transaction.totalCharged))
+        ? [["Total Deducted", formatMoney(transaction.totalCharged)]]
+        : []),
       ["Note", transaction.note || "-"]
     ];
 

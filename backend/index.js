@@ -6,6 +6,7 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import {
+  creditWalletDeposit,
   createDepositRecord,
   deleteUserByEmail,
   getDepositByReference,
@@ -13,13 +14,19 @@ import {
   getUserByEmail,
   getUserByIdentifier,
   normalizePhoneDigits,
+  reserveWalletWithdrawal,
   saveUser,
+  syncWalletUser,
+  updateWalletWithdrawal,
   updateDepositRecord
 } from "./store.js";
 import {
   calculateDepositBreakdown,
   getPublicProwlpayConfig,
+  getProwlpayTransferFee,
+  getProwlpayTransferStatus,
   getStkPushStatus,
+  initiateProwlpayTransfer,
   initiateStkPush,
   isProwlpayConfigured,
   normalizeKenyanPhone
@@ -87,6 +94,14 @@ const stkLimiter = rateLimit({
   message: { ok: false, error: "Too many M-Pesa deposit attempts. Please wait a few minutes." }
 });
 
+const withdrawLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: "Too many withdrawal attempts. Please wait before trying again." }
+});
+
 app.use("/api", apiLimiter);
 
 /* ---------- Helpers ---------- */
@@ -149,6 +164,10 @@ function requireWalletAuth(req, res, next) {
 function defaultWallet(wallet = {}) {
   return {
     balance: Number(wallet.balance) || 0,
+    _serverVersion:
+      Number.isSafeInteger(Number(wallet._serverVersion)) && Number(wallet._serverVersion) >= 0
+        ? Number(wallet._serverVersion)
+        : 0,
     billsBudget: Number(wallet.billsBudget) || 0,
     currency: wallet.currency || "KES",
     lowBalanceThreshold: Number(wallet.lowBalanceThreshold ?? 500),
@@ -395,7 +414,7 @@ app.post("/api/wallet/verify-signup", async (req, res) => {
       emailVerified: true,
       pinHash,
       createdAt: new Date().toISOString(),
-      wallet: defaultWallet(req.body?.wallet)
+      wallet: defaultWallet()
     };
 
     const saved = await saveUser(user);
@@ -448,7 +467,7 @@ app.post("/api/wallet/signup", async (req, res) => {
       passwordHash,
       pinHash,
       createdAt: new Date().toISOString(),
-      wallet: defaultWallet(req.body?.wallet)
+      wallet: defaultWallet()
     };
 
     const saved = await saveUser(user);
@@ -548,7 +567,7 @@ app.post("/api/wallet/reset-pin", async (req, res) => {
 
     pinResetCodes.delete(user.email);
     const updated = { ...user, pinHash: newPinHash };
-    const saved = await saveUser(updated);
+    const saved = await syncWalletUser(updated, user.email);
     return res.json({ ok: true, user: saved });
   } catch (err) {
     console.error("POST /api/wallet/reset-pin failed:", err);
@@ -568,8 +587,27 @@ app.delete("/api/wallet/account", requireWalletAuth, async (req, res) => {
     if (!pinHash || !safeEqual(user.pinHash, pinHash)) {
       return res.status(401).json({ ok: false, error: "Incorrect 4-digit PIN. Account was not deleted." });
     }
+    if (
+      (user.wallet?.transactions || []).some(
+        (transaction) =>
+          transaction?.type === "withdrawal" &&
+          transaction?.payoutProvider === "prowlpay" &&
+          String(transaction.status || "").toUpperCase() === "PROCESSING"
+      )
+    ) {
+      return res.status(409).json({
+        ok: false,
+        error: "Wait for pending M-Pesa withdrawals to finish before deleting this account."
+      });
+    }
 
-    await deleteUserByEmail(email);
+    const deleted = await deleteUserByEmail(email);
+    if (!deleted) {
+      return res.status(409).json({
+        ok: false,
+        error: "Account deletion was blocked because wallet records changed or a withdrawal is still processing."
+      });
+    }
     sendAccountDeletedEmail({ email: user.email, name: user.fullName }).catch(() => {});
     return res.json({ ok: true, deleted: true });
   } catch (err) {
@@ -622,11 +660,18 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
       wallet: defaultWallet(req.body?.wallet || existing.wallet)
     };
 
-    const saved = await saveUser(updated, currentEmail);
+    const saved = await syncWalletUser(updated, currentEmail);
     const token = nextEmail !== currentEmail ? signToken({ id: saved.id, email: saved.email }) : undefined;
     return res.json({ ok: true, user: saved, ...(token ? { token } : {}) });
   } catch (err) {
     console.error("PUT /api/wallet/sync failed:", err);
+    if (err.status === 409 && err.user) {
+      return res.status(409).json({
+        ok: false,
+        error: "Wallet changed elsewhere. Your latest server balance has been returned.",
+        user: err.user
+      });
+    }
     return res.status(500).json({ ok: false, error: "Failed to sync wallet." });
   }
 });
@@ -657,8 +702,7 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
       return { user: null, transaction: null, deposit: latestDeposit };
     }
 
-    const wallet = defaultWallet(user.wallet);
-    const existingTx = wallet.transactions.find(
+    const existingTx = (user.wallet?.transactions || []).find(
       (tx) =>
         tx?.prowlpayReference === ref ||
         (mpesaReceipt && tx?.reference === mpesaReceipt) ||
@@ -677,7 +721,8 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
       return { user, transaction: existingTx || null, deposit: updatedDep || latestDeposit };
     }
 
-    // Credit ONLY wallet_amount (not total_charged) to user's available balance
+    // Credit only after the provider confirms payment; the Supabase RPC updates
+    // the wallet and deposit ledger together to avoid races with withdrawals.
     const creditKes = Math.round((Number(latestDeposit.wallet_amount) + Number.EPSILON) * 100) / 100;
     const feeKes = Math.round((Number(latestDeposit.service_fee || 0) + Number.EPSILON) * 100) / 100;
     const chargedKes = Math.round((Number(latestDeposit.total_charged || creditKes) + Number.EPSILON) * 100) / 100;
@@ -701,25 +746,82 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
       date: new Date().toISOString()
     };
 
-    wallet.balance = Math.round((Number(wallet.balance || 0) + creditKes + Number.EPSILON) * 100) / 100;
-    wallet.transactions = [transaction, ...wallet.transactions].slice(0, 120);
-
-    const savedUser = await saveUser({ ...user, wallet });
-    const updatedDeposit = await updateDepositRecord(ref, {
-      status: "completed",
-      credited: true,
-      mpesa_receipt: mpesaReceipt || null,
-      failure_reason: null
+    const credited = await creditWalletDeposit({
+      email: user.email,
+      reference: ref,
+      transaction,
+      mpesaReceipt
     });
 
     return {
-      user: savedUser,
-      transaction,
-      deposit: updatedDeposit || { ...latestDeposit, status: "completed", credited: true, mpesa_receipt: mpesaReceipt || null }
+      user: { ...user, wallet: credited.wallet },
+      transaction: credited.transaction || transaction,
+      deposit: credited.deposit || { ...latestDeposit, status: "completed", credited: true }
     };
   } finally {
     inFlightDepositCredits.delete(ref);
   }
+}
+
+function getWithdrawalStatus(providerStatus) {
+  const status = String(providerStatus || "").trim().toUpperCase();
+  if (["COMPLETED", "SUCCESS", "PAID"].includes(status)) return "COMPLETED";
+  if (["FAILED", "REJECTED"].includes(status)) return "FAILED";
+  return "PROCESSING";
+}
+
+async function saveWithdrawalStatus(user, transaction, providerResult, extraPatch = {}) {
+  const status = getWithdrawalStatus(providerResult.status);
+  const result = await updateWalletWithdrawal({
+    email: user.email,
+    transactionId: transaction.id,
+    status,
+    patch: {
+      providerTransferId: providerResult.transferId || transaction.providerTransferId || null,
+      providerReference: providerResult.providerReference || transaction.providerReference || null,
+      providerStatus: providerResult.status,
+      ...extraPatch
+    }
+  });
+  if (!result?.ok) {
+    throw new Error(`Could not update withdrawal receipt (${result?.error || "unknown error"}).`);
+  }
+  return {
+    status,
+    user: { ...user, wallet: result.wallet },
+    transaction: result.transaction
+  };
+}
+
+async function refundRejectedWithdrawal(user, transaction, reason, providerStatus = "FAILED") {
+  const result = await updateWalletWithdrawal({
+    email: user.email,
+    transactionId: transaction.id,
+    status: "FAILED",
+    patch: {
+      failureReason: String(reason || "ProwlPay rejected the transfer."),
+      providerStatus,
+      refunded: true
+    }
+  });
+  if (!result?.ok) {
+    throw new Error(`Could not refund rejected withdrawal (${result?.error || "unknown error"}).`);
+  }
+  return {
+    status: "FAILED",
+    user: { ...user, wallet: result.wallet },
+    transaction: result.transaction
+  };
+}
+
+async function submitReservedWithdrawal(user, transaction) {
+  const result = await initiateProwlpayTransfer({
+    phone: transaction.phone,
+    amount: transaction.amount,
+    remarks: transaction.note,
+    idempotencyKey: transaction.reference
+  });
+  return saveWithdrawalStatus(user, transaction, result);
 }
 
 app.get("/api/prowlpay/config", (_req, res) => {
@@ -728,6 +830,318 @@ app.get("/api/prowlpay/config", (_req, res) => {
     ...getPublicProwlpayConfig()
   });
 });
+
+app.get("/api/prowlpay/withdraw-fee", requireWalletAuth, async (req, res) => {
+  try {
+    const fee = await getProwlpayTransferFee(req.query.amount);
+    return res.json({ ok: true, ...fee });
+  } catch (err) {
+    console.error("GET /api/prowlpay/withdraw-fee failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not calculate the M-Pesa withdrawal fee."
+    });
+  }
+});
+
+app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (req, res) => {
+  let user;
+  let transaction;
+  let reserved = false;
+  const email = normalizeEmail(req.walletAuth.email);
+
+  try {
+    user = await getUserByEmail(email);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect transaction PIN. Money was not moved." });
+    }
+
+    const amount = Number(req.body?.amount);
+    if (!Number.isInteger(amount) || amount < 10) {
+      return res.status(400).json({
+        ok: false,
+        error: "M-Pesa withdrawals must be a whole KES amount of at least KES 10."
+      });
+    }
+
+    const phone = normalizeKenyanPhone(req.body?.phone);
+    if (!phone) {
+      return res.status(400).json({
+        ok: false,
+        error: "Enter a valid Kenyan M-Pesa number."
+      });
+    }
+
+    const method = (user.wallet?.methods || []).find(
+      (item) => item?.type === "mpesa" && normalizeKenyanPhone(item.detail) === phone
+    );
+    if (!method) {
+      return res.status(400).json({
+        ok: false,
+        error: "Choose a saved M-Pesa payment method to withdraw to."
+      });
+    }
+
+    const clientRequestKey = String(req.get("Idempotency-Key") || "").trim();
+    if (!/^[A-Za-z0-9._:-]{1,65}$/.test(clientRequestKey)) {
+      return res.status(400).json({ ok: false, error: "A valid withdrawal request key is required." });
+    }
+    const requestKey = `MW-${crypto.createHash("sha256")
+      .update(String(user.id || email))
+      .digest("hex")
+      .slice(0, 10)}-${clientRequestKey}`;
+    const existing = (user.wallet?.transactions || []).find(
+      (item) => item?.type === "withdrawal" && item?.reference === requestKey
+    );
+
+    let feeQuote;
+    if (existing) {
+      if (Number(existing.amount) !== amount || normalizeKenyanPhone(existing.phone) !== phone) {
+        return res.status(409).json({
+          ok: false,
+          error: "This withdrawal request key was already used for a different payment."
+        });
+      }
+      feeQuote = {
+        fee: Number(existing.serviceFee || 0),
+        total: Number(existing.totalCharged || 0)
+      };
+      transaction = existing;
+    } else {
+      feeQuote = await getProwlpayTransferFee(amount);
+      transaction = {
+        id: `tx_${crypto.randomUUID()}`,
+        reference: requestKey,
+        type: "withdrawal",
+        direction: "out",
+        payoutProvider: "prowlpay",
+        title: `Withdrawal to ${method.name || "M-Pesa"}`,
+        amount,
+        serviceFee: feeQuote.fee,
+        totalCharged: feeQuote.total,
+        method: method.name || "M-Pesa",
+        category: "Withdrawal",
+        phone,
+        note: String(req.body?.note || "").trim().slice(0, 80),
+        status: "Processing",
+        date: new Date().toISOString()
+      };
+    }
+
+    const reservation = await reserveWalletWithdrawal({
+      email,
+      total: feeQuote.total,
+      transaction
+    });
+    if (!reservation?.ok) {
+      if (reservation?.error === "insufficient_balance") {
+        return res.status(409).json({
+          ok: false,
+          error: `Insufficient balance. You need KES ${feeQuote.total.toFixed(2)} including the ProwlPay fee.`,
+          balance: Number(reservation.balance || 0)
+        });
+      }
+      if (reservation?.error === "insufficient_verified_balance") {
+        return res.status(409).json({
+          ok: false,
+          error: "Only available funds backed by confirmed M-Pesa deposits can be withdrawn. Check your bills budget and savings goals.",
+          balance: Number(reservation.balance || 0),
+          cashableBalance: Number(reservation.cashableBalance || 0)
+        });
+      }
+      if (reservation?.error === "wallet_not_found") {
+        return res.status(404).json({ ok: false, error: "Wallet account not found." });
+      }
+      if (reservation?.error === "idempotency_conflict") {
+        return res.status(409).json({
+          ok: false,
+          error: "This withdrawal request key was already used for a different payment."
+        });
+      }
+      return res.status(503).json({
+        ok: false,
+        error: "Could not safely reserve wallet funds for this withdrawal."
+      });
+    }
+
+    reserved = true;
+    transaction = reservation.transaction || transaction;
+    user = { ...user, wallet: reservation.wallet };
+
+    if (["COMPLETED", "FAILED"].includes(String(transaction.status).toUpperCase())) {
+      return res.status(transaction.status.toUpperCase() === "FAILED" ? 409 : 200).json({
+        ok: transaction.status.toUpperCase() !== "FAILED",
+        status: transaction.status.toLowerCase(),
+        error: transaction.failureReason || undefined,
+        user,
+        transaction
+      });
+    }
+
+    if (reservation.duplicate && transaction.providerTransferId) {
+      return res.status(202).json({
+        ok: true,
+        status: "processing",
+        user,
+        transaction
+      });
+    }
+
+    const settled = await submitReservedWithdrawal(user, transaction);
+    return res.status(settled.status === "COMPLETED" ? 200 : 202).json({
+      ok: true,
+      status: settled.status.toLowerCase(),
+      user: settled.user,
+      transaction: settled.transaction,
+      amount: Number(transaction.amount),
+      fee: Number(transaction.serviceFee),
+      total: Number(transaction.totalCharged)
+    });
+  } catch (err) {
+    console.error("POST /api/prowlpay/withdraw failed:", err.message);
+
+    if (reserved && user && transaction && err.providerRejected) {
+      try {
+        const refunded = await refundRejectedWithdrawal(user, transaction, err.message);
+        return res.status(err.statusCode || 502).json({
+          ok: false,
+          status: "failed",
+          error: `${err.message} Your wallet has been refunded.`,
+          user: refunded.user,
+          transaction: refunded.transaction
+        });
+      } catch (refundErr) {
+        console.error("ProwlPay rejected a withdrawal but wallet refund failed:", refundErr.message);
+        return res.status(500).json({
+          ok: false,
+          status: "processing",
+          reference: transaction.reference,
+          error: "ProwlPay rejected this withdrawal, but the wallet refund could not be recorded. Contact support with the reference."
+        });
+      }
+    }
+
+    if (reserved && user && transaction) {
+      try {
+        const pending = await saveWithdrawalStatus(user, transaction, {
+          status: "PROCESSING",
+          transferId: transaction.providerTransferId,
+          providerReference: transaction.providerReference
+        }, { lastProviderError: String(err.message || "Transfer confirmation pending").slice(0, 160) });
+        return res.status(202).json({
+          ok: true,
+          status: "processing",
+          error: "ProwlPay has not confirmed the transfer yet. Funds remain reserved while the status is checked.",
+          user: pending.user,
+          transaction: pending.transaction
+        });
+      } catch (saveErr) {
+        console.error("Could not save pending withdrawal state:", saveErr.message);
+      }
+    }
+
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not submit the M-Pesa withdrawal."
+    });
+  }
+});
+
+app.get(
+  "/api/prowlpay/withdraw/:reference/status",
+  requireWalletAuth,
+  async (req, res) => {
+    try {
+      const email = normalizeEmail(req.walletAuth.email);
+      const user = await getUserByEmail(email);
+      if (!user) {
+        return res.status(404).json({ ok: false, error: "Wallet account not found." });
+      }
+
+      const reference = String(req.params.reference || "").trim();
+      const transaction = (user.wallet?.transactions || []).find(
+        (item) => item?.type === "withdrawal" && item?.reference === reference
+      );
+      if (!transaction) {
+        return res.status(404).json({ ok: false, error: "Withdrawal receipt not found." });
+      }
+
+      const currentStatus = String(transaction.status || "").toUpperCase();
+      if (["COMPLETED", "FAILED"].includes(currentStatus)) {
+        return res.json({
+          ok: true,
+          status: currentStatus.toLowerCase(),
+          user,
+          transaction
+        });
+      }
+
+      let providerResult;
+      try {
+        providerResult = transaction.providerTransferId
+          ? await getProwlpayTransferStatus(transaction.providerTransferId)
+          : await initiateProwlpayTransfer({
+              phone: transaction.phone,
+              amount: transaction.amount,
+              remarks: transaction.note,
+              idempotencyKey: transaction.reference
+            });
+      } catch (err) {
+        if (err.providerRejected) {
+          const refunded = await refundRejectedWithdrawal(user, transaction, err.message);
+          return res.json({
+            ok: true,
+            status: "failed",
+            user: refunded.user,
+            transaction: refunded.transaction
+          });
+        }
+        console.error("GET withdrawal status could not reach ProwlPay:", err.message);
+        return res.status(502).json({
+          ok: false,
+          status: "processing",
+          error: "ProwlPay has not confirmed this withdrawal yet.",
+          user,
+          transaction
+        });
+      }
+
+      if (providerResult.status === "FAILED" || providerResult.status === "REJECTED") {
+        const refunded = await refundRejectedWithdrawal(
+          user,
+          transaction,
+          "ProwlPay reported that the transfer failed.",
+          providerResult.status
+        );
+        return res.json({
+          ok: true,
+          status: "failed",
+          user: refunded.user,
+          transaction: refunded.transaction
+        });
+      }
+
+      const settled = await saveWithdrawalStatus(user, transaction, providerResult);
+      return res.status(settled.status === "COMPLETED" ? 200 : 202).json({
+        ok: true,
+        status: settled.status.toLowerCase(),
+        user: settled.user,
+        transaction: settled.transaction
+      });
+    } catch (err) {
+      console.error("GET /api/prowlpay/withdraw/:reference/status failed:", err.message);
+      return res.status(err.status || 500).json({
+        ok: false,
+        error: err.message || "Could not check the M-Pesa withdrawal status."
+      });
+    }
+  }
+);
 
 app.post("/api/prowlpay/stk-push", requireWalletAuth, stkLimiter, async (req, res) => {
   try {

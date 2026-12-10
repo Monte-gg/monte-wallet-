@@ -217,3 +217,171 @@ export async function getStkPushStatus(providerReference) {
     reason: resultDesc || null
   };
 }
+
+export async function getProwlpayTransferFee(rawAmount) {
+  const { apiKey, baseUrl } = getProwlpayConfig();
+  if (!apiKey) {
+    const err = new Error("ProwlPay is not configured on this server (missing PROWLPAY_API_KEY).");
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const amount = Number(rawAmount);
+  if (!Number.isInteger(amount) || amount < 10) {
+    const err = new Error("M-Pesa withdrawals must be a whole KES amount of at least KES 10.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const res = await fetch(`${baseUrl}/transfers/fees?amount=${encodeURIComponent(String(amount))}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json"
+    },
+    signal: AbortSignal.timeout(15_000)
+  });
+
+  const rawText = await res.text().catch(() => "");
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
+  const data = json.data || json;
+  if (!res.ok || json.success === false) {
+    const err = new Error(
+      json.message || json.error || `ProwlPay fee lookup failed (HTTP ${res.status})`
+    );
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+
+  const fee = Number(data?.fee);
+  const total = Number(data?.total);
+  if (!Number.isFinite(fee) || fee < 0 || !Number.isFinite(total) || total !== amount + fee) {
+    const err = new Error("ProwlPay returned an invalid B2C fee quote.");
+    err.statusCode = 502;
+    throw err;
+  }
+
+  return {
+    amount,
+    fee,
+    total,
+    currency: String(data?.currency || "KES")
+  };
+}
+
+export async function initiateProwlpayTransfer({
+  phone,
+  amount,
+  remarks = "",
+  idempotencyKey
+}) {
+  const { apiKey, baseUrl } = getProwlpayConfig();
+  if (!apiKey) {
+    const err = new Error("ProwlPay is not configured on this server (missing PROWLPAY_API_KEY).");
+    err.statusCode = 503;
+    throw err;
+  }
+
+  if (!idempotencyKey || String(idempotencyKey).length > 80) {
+    const err = new Error("A valid idempotency key is required for a ProwlPay B2C transfer.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const res = await fetch(`${baseUrl}/transfers`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "Idempotency-Key": String(idempotencyKey)
+    },
+    body: JSON.stringify({
+      phone: String(phone),
+      amount: Number(amount),
+      ...(remarks ? { remarks: String(remarks) } : {})
+    }),
+    signal: AbortSignal.timeout(25_000)
+  });
+
+  const rawText = await res.text().catch(() => "");
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
+  const data = json.data || json;
+  const status = String(data?.status || "").trim().toUpperCase();
+  if (!res.ok || json.success === false || status === "FAILED") {
+    const err = new Error(
+      json.message || json.error || data?.message || `ProwlPay rejected the B2C transfer (HTTP ${res.status})`
+    );
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    err.providerRejected = true;
+    throw err;
+  }
+
+  return {
+    transferId: String(data?.id || data?.transfer_id || "").trim(),
+    providerReference: String(data?.provider_reference || "").trim(),
+    status: status || "UNKNOWN",
+    raw: json
+  };
+}
+
+export async function getProwlpayTransferStatus(transferId) {
+  const { apiKey, baseUrl } = getProwlpayConfig();
+  if (!apiKey) {
+    const err = new Error("ProwlPay is not configured on this server (missing PROWLPAY_API_KEY).");
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const encodedId = encodeURIComponent(String(transferId || "").trim());
+  if (!encodedId) {
+    const err = new Error("ProwlPay transfer ID is required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const res = await fetch(`${baseUrl}/transfers/${encodedId}/status`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json"
+    },
+    signal: AbortSignal.timeout(15_000)
+  });
+
+  const rawText = await res.text().catch(() => "");
+  let json = {};
+  try {
+    json = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    json = {};
+  }
+
+  const data = json.data || json;
+  if (!res.ok || json.success === false) {
+    const err = new Error(
+      json.message || json.error || `ProwlPay transfer status failed (HTTP ${res.status})`
+    );
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+
+  return {
+    transferId: String(data?.id || transferId).trim(),
+    providerReference: String(data?.provider_reference || "").trim(),
+    status: String(data?.status || "UNKNOWN").trim().toUpperCase(),
+    raw: json
+  };
+}

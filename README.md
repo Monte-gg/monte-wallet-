@@ -1,8 +1,8 @@
 # Monte Wallet
 
-A beginner-friendly personal wallet built with **HTML, CSS and JavaScript**. Everything is saved in the browser with `localStorage`, so the project works without a backend and is ready to connect to APIs later.
+A beginner-friendly personal wallet built with **HTML, CSS and JavaScript**. Demo wallet actions are cached in `localStorage`; live M-Pesa deposits and withdrawals are handled by the dedicated backend when configured.
 
-> **Demo only:** no real money moves and no real payment accounts are verified.
+> **Money movement:** ProwlPay-enabled M-Pesa deposits and withdrawals move real money. Live withdrawals are limited to available funds backed by confirmed ProwlPay M-Pesa deposits. Bank/crypto demo deposits and simulated incoming transfers are not cashable.
 
 ---
 
@@ -88,7 +88,7 @@ Add SHA-256 PIN hashing, sign-up, login, logout and the demo account.
 ### Step 9 — Money actions
 Add deposit, withdrawal, receive and bills-budget transfers. Update the balance, create a transaction and save the user after each action.
 
-**Test:** deposit KES 500, withdraw KES 200, and confirm the balance is KES 300.
+**Test:** in the demo account, test the simulated deposit and withdrawal locally. Live account withdrawals require confirmed ProwlPay M-Pesa funds.
 
 ### Step 10 — Bills and auto-pay
 Add recurring bills and call `processDueBills()` when the app starts and every 60 seconds.
@@ -125,9 +125,9 @@ Add the receipt dialog, text download, print styles, toasts and validation messa
 ### Wallet
 - Available balance in KES (display can be switched to USD, EUR or GBP)
 - Deposit using M-Pesa, bank or crypto
-- Simulated push-payment prompt
-- Withdrawal with balance check and PIN check
-- Incoming money from friends or platforms such as Loggy3
+- ProwlPay M-Pesa STK deposits are credited only after provider confirmation
+- ProwlPay B2C M-Pesa withdrawals with a live fee quote, server-side PIN verification, atomic reservation/refund and receipt status polling
+- Bank/crypto deposits and incoming transfers are demo-only; they cannot fund live withdrawals
 - Full transaction history and filters
 
 ### Bills
@@ -236,9 +236,9 @@ renderAll();
 1. Create a new account.
 2. Try to deposit before adding a method — the app should open payment methods.
 3. Add an M-Pesa number and make it default.
-4. Deposit KES 2,000 and watch the simulated prompt.
+4. Use a demo account for simulated deposits. A configured live STK prompt charges real money.
 5. Try a withdrawal with the wrong PIN — money must not move.
-6. Withdraw KES 500 with the correct PIN.
+6. For a live withdrawal test, first complete a confirmed ProwlPay M-Pesa deposit, then verify the M-Pesa number, amount and fee before confirming.
 7. Receive KES 1,000 from Loggy3.
 8. Move KES 1,500 into the bills budget.
 9. Add a bill due today for KES 1,000. It should auto-pay from the budget.
@@ -252,14 +252,16 @@ renderAll();
 
 ## 8. Security note
 
-This project is a front-end learning demo, not production banking software.
+This project is a learning wallet, not a bank or a regulated financial institution.
 
 - The PIN is hashed with SHA-256 before storage, but a 4-digit PIN is still easy to guess by brute force.
-- There is no server, so anyone with access to the browser profile can inspect or change localStorage.
-- Payment methods are not verified.
-- All deposits and withdrawals are simulated.
+- Demo wallet data is cached in localStorage and can be changed by someone with access to that browser profile.
+- Payment methods are not independently verified by Monte Wallet.
+- ProwlPay-enabled M-Pesa deposits and B2C withdrawals are real, irreversible money movement once accepted by the provider. Confirm the recipient, amount and fee before approval.
+- Live withdrawals require a server-side ProwlPay key with the `initiate:payout` scope, a funded ProwlPay B2C wallet, and Supabase service-role access for the protected wallet and deposit RPCs.
+- Only deposits confirmed and marked payout-eligible by the protected RPC count toward cashable funds; legacy deposit rows default to ineligible until audited. The server caps browser-synced balances and preserves payout receipts. Public Supabase access to wallet/deposit tables is revoked by the schema migration.
 
-For a real product, move balances and authentication to a backend (for example Supabase, Firebase or your own API), use HTTPS, rate limiting and proper secret management.
+Do not use the demo account or simulated wallet actions as a source of funds.
 
 ---
 
@@ -270,9 +272,11 @@ Monte Wallet includes its own standalone Node/Express backend in `backend/` and 
 1. Go to [Render Dashboard](https://dashboard.render.com) → **New** → **Blueprint**.
 2. Connect the `Monte-gg/monte-wallet-` repository.
 3. Render automatically reads `render.yaml` and deploys `monte-wallet-api` (`https://monte-wallet-api.onrender.com`).
-4. Optional environment variables on Render:
-   - `PROWLPAY_API_KEY` — enables real M-Pesa STK Push deposits (falls back to simulated deposits if omitted).
-   - `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` — persists wallets in Postgres (run `backend/supabase_schema.sql` in Supabase SQL Editor).
+4. Configure environment variables on Render:
+   - `PROWLPAY_API_KEY` — live ProwlPay key with the `initiate:payout` scope; its B2C wallet must be funded.
+   - `PROWLPAY_BASE_URL` — normally `https://api.prowlpay.co.ke/v1`.
+   - `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` — required for protected wallet/deposit access and atomic wallet RPCs. Never put the service-role key in the frontend.
+   - Apply the latest `backend/supabase_schema.sql` in Supabase SQL Editor before deploying live money movement. It restricts public wallet/deposit access and installs the server-only credit, sync, reserve and refund functions. Existing deposit rows are not payout-eligible until audited.
    - `BREVO_API_KEY` + `BREVO_SENDER_EMAIL` — sends welcome emails on signup.
 
 If your Render service gets a different URL (e.g. `monte-wallet-api-xxxx.onrender.com`), update `API_BASE_URL` at the top of `app.js`.

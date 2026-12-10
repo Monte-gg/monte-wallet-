@@ -21,6 +21,11 @@ const SUPABASE_KEY = (
   process.env.SUPABASE_ANON_KEY ||
   DEFAULT_SUPABASE_PUBLISHABLE_KEY
 ).trim();
+const SUPABASE_ADMIN_KEY = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  ""
+).trim();
 
 const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_KEY);
 let lastStorageMode = hasSupabaseConfig ? "supabase" : "local-json";
@@ -56,6 +61,53 @@ async function supabaseRest(relativePath, options = {}) {
   }
 
   const text = await res.text().catch(() => "");
+  return text ? JSON.parse(text) : null;
+}
+
+async function supabaseAdminRpc(functionName, body) {
+  if (!SUPABASE_ADMIN_KEY) {
+    const err = new Error(
+      "Secure Supabase service-role configuration is required for live withdrawals."
+    );
+    err.status = 503;
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const headers = {
+    apikey: SUPABASE_ADMIN_KEY,
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  };
+  if (SUPABASE_ADMIN_KEY.split(".").length === 3) {
+    headers.Authorization = `Bearer ${SUPABASE_ADMIN_KEY}`;
+  }
+
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000)
+  });
+
+  const text = await res.text().catch(() => "");
+  if (!res.ok) {
+    let responseError = {};
+    try {
+      responseError = text ? JSON.parse(text) : {};
+    } catch {
+      responseError = {};
+    }
+    const err = new Error(
+      `Supabase withdrawal RPC failed (${res.status}): ${String(
+        responseError.message || text
+      ).slice(0, 220)}`
+    );
+    err.status = res.status;
+    err.statusCode = res.status;
+    err.code = responseError.code;
+    throw err;
+  }
   return text ? JSON.parse(text) : null;
 }
 
@@ -170,24 +222,15 @@ export async function deleteUserByEmail(email) {
   const key = String(email || "").trim().toLowerCase();
   if (!key) return false;
 
-  if (hasSupabaseConfig) {
-    try {
-      await supabaseRest(`monte_wallets?email=eq.${encodeURIComponent(key)}`, {
-        method: "DELETE",
-        prefer: "return=minimal"
-      });
-      lastStorageMode = "supabase";
-    } catch (err) {
-      console.warn("[store] Supabase delete failed, falling back to local JSON:", err.message);
-      lastStorageMode = "local-json-fallback";
-    }
+  if (!SUPABASE_ADMIN_KEY) {
+    const err = new Error("Supabase service-role configuration is required to delete a wallet account.");
+    err.status = 503;
+    throw err;
   }
 
-  const store = await readLocalStore();
-  if (store[key]) {
-    delete store[key];
-    await writeLocalStore(store);
-  }
+  const result = await supabaseAdminRpc("monte_wallet_delete_user", { p_email: key });
+  if (!result?.ok || !result.deleted) return false;
+  lastStorageMode = "supabase";
   return true;
 }
 
@@ -245,6 +288,58 @@ export async function saveUser(user, previousEmail = null) {
   store[key] = { ...user, email: key };
   await writeLocalStore(store);
   return store[key];
+}
+
+export async function syncWalletUser(user, currentEmail) {
+  const result = await supabaseAdminRpc("monte_wallet_sync_user", {
+    p_current_email: String(currentEmail || "").trim().toLowerCase(),
+    p_email: String(user.email || "").trim().toLowerCase(),
+    p_id: String(user.id || ""),
+    p_full_name: String(user.fullName || ""),
+    p_pin_hash: String(user.pinHash || ""),
+    p_wallet: {
+      ...(user.wallet || {}),
+      _meta: {
+        phone: user.phone || "",
+        country: user.country || "Kenya",
+        avatar: user.avatar || "",
+        authProvider: user.authProvider || "email",
+        passwordHash: user.passwordHash || ""
+      }
+    }
+  });
+  if (!result?.ok || !result.user) {
+    const err = new Error(`Supabase wallet sync failed (${result?.error || "unknown error"}).`);
+    err.status =
+      result?.error === "wallet_not_found"
+        ? 404
+        : result?.error === "sync_conflict"
+          ? 409
+          : 500;
+    if (result?.error === "sync_conflict") err.user = rowToUser(result.user);
+    throw err;
+  }
+  return rowToUser(result.user);
+}
+
+export async function creditWalletDeposit({ email, reference, transaction, mpesaReceipt = "" }) {
+  const result = await supabaseAdminRpc("monte_wallet_credit_deposit", {
+    p_email: String(email || "").trim().toLowerCase(),
+    p_reference: String(reference || "").trim(),
+    p_transaction: transaction,
+    p_mpesa_receipt: String(mpesaReceipt || "").trim() || null
+  });
+  if (!result?.ok || !result.wallet) {
+    const err = new Error(`Supabase deposit credit failed (${result?.error || "unknown error"}).`);
+    err.status = result?.error === "wallet_not_found" ? 404 : 500;
+    throw err;
+  }
+  return {
+    wallet: result.wallet,
+    transaction: result.transaction || null,
+    deposit: result.deposit || null,
+    alreadyCredited: Boolean(result.alreadyCredited)
+  };
 }
 
 /* ---------- Wallet Deposits Ledger (Supabase + Local JSON fallback) ---------- */
@@ -356,4 +451,21 @@ export async function updateDepositRecord(reference, patch) {
   deposits[ref] = { ...deposits[ref], ...updateBody };
   await writeLocalDeposits(deposits);
   return deposits[ref];
+}
+
+export async function reserveWalletWithdrawal({ email, total, transaction }) {
+  return supabaseAdminRpc("monte_wallet_reserve_withdrawal", {
+    p_email: String(email || "").trim().toLowerCase(),
+    p_total: Number(total),
+    p_transaction: transaction
+  });
+}
+
+export async function updateWalletWithdrawal({ email, transactionId, status, patch = {} }) {
+  return supabaseAdminRpc("monte_wallet_update_withdrawal", {
+    p_email: String(email || "").trim().toLowerCase(),
+    p_transaction_id: String(transactionId || ""),
+    p_status: String(status || "").trim().toUpperCase(),
+    p_patch: patch
+  });
 }

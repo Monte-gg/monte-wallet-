@@ -988,7 +988,7 @@
     </button>
     <span class="dialog-icon coral"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
     <h2 id="withdraw-title">Withdraw money</h2>
-    <p class="dialog-subtitle">Move money from your wallet to a connected payment method.</p>
+    <p class="dialog-subtitle">Send money to a saved M-Pesa number. The ProwlPay fee is shown before you confirm.</p>
 
     <form id="withdraw-form" class="stack-form" novalidate>
       <p class="balance-hint" id="withdraw-balance-hint">Available: KES 0.00</p>
@@ -1002,9 +1002,11 @@
         <span>Amount</span>
         <span class="money-input">
           <span>KES</span>
-          <input type="number" id="withdraw-amount" min="1" step="0.01" placeholder="0.00" required />
+          <input type="number" id="withdraw-amount" min="10" step="1" placeholder="0" required />
         </span>
       </label>
+
+      <p class="form-hint" id="withdraw-fee-breakdown" aria-live="polite" hidden></p>
 
       <label class="field">
         <span>4-digit transaction PIN</span>

@@ -209,7 +209,23 @@ function requireWalletAuth(req, res, next) {
   return next();
 }
 
-function defaultWallet(wallet = {}) {
+function defaultWallet(wallet = {}, phone = "") {
+  const methods = Array.isArray(wallet.methods)
+    ? wallet.methods.filter((method) => method?.type === "mpesa")
+    : [];
+  if (!methods.length && normalizeKenyanPhone(phone)) {
+    methods.push({
+      id: `method_${crypto.randomUUID()}`,
+      type: "mpesa",
+      name: "M-Pesa",
+      detail: String(phone).trim(),
+      isDefault: true
+    });
+  }
+  if (methods.length && !methods.some((method) => method.isDefault)) {
+    methods[0].isDefault = true;
+  }
+
   return {
     balance: Number(wallet.balance) || 0,
     _serverVersion:
@@ -220,7 +236,7 @@ function defaultWallet(wallet = {}) {
     currency: wallet.currency || "KES",
     lowBalanceThreshold: Number(wallet.lowBalanceThreshold ?? 500),
     alertsEnabled: wallet.alertsEnabled !== false,
-    methods: Array.isArray(wallet.methods) ? wallet.methods : [],
+    methods,
     bills: Array.isArray(wallet.bills) ? wallet.bills : [],
     goals: Array.isArray(wallet.goals) ? wallet.goals : [],
     transactions: Array.isArray(wallet.transactions) ? wallet.transactions.slice(0, 120) : []
@@ -462,7 +478,7 @@ app.post("/api/wallet/verify-signup", async (req, res) => {
       emailVerified: true,
       pinHash,
       createdAt: new Date().toISOString(),
-      wallet: defaultWallet()
+      wallet: defaultWallet({}, phone)
     };
 
     const saved = await saveUser(user);
@@ -515,7 +531,7 @@ app.post("/api/wallet/signup", async (req, res) => {
       passwordHash,
       pinHash,
       createdAt: new Date().toISOString(),
-      wallet: defaultWallet()
+      wallet: defaultWallet({}, phone)
     };
 
     const saved = await saveUser(user);
@@ -696,16 +712,17 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
       }
     }
 
+    const nextPhone = req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone || "";
     const updated = {
       ...existing,
       fullName: String(req.body?.fullName || existing.fullName).trim(),
       email: nextEmail,
-      phone: req.body?.phone !== undefined ? String(req.body.phone).trim() : existing.phone || "",
+      phone: nextPhone,
       country: req.body?.country !== undefined ? String(req.body.country).trim() : existing.country || "Kenya",
       avatar: req.body?.avatar !== undefined ? String(req.body.avatar) : existing.avatar || "",
       passwordHash: req.body?.passwordHash ? String(req.body.passwordHash).trim() : existing.passwordHash || "",
       pinHash: String(req.body?.pinHash || existing.pinHash).trim(),
-      wallet: defaultWallet(req.body?.wallet || existing.wallet)
+      wallet: defaultWallet(req.body?.wallet || existing.wallet, nextPhone)
     };
 
     const saved = await syncWalletUser(updated, currentEmail);

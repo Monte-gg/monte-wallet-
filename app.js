@@ -44,12 +44,6 @@
       icon: "phone",
       detailLabel: "M-Pesa phone number",
       placeholder: "e.g. 0712 345 678"
-    },
-    crypto: {
-      label: "Crypto wallet",
-      icon: "crypto",
-      detailLabel: "Wallet address",
-      placeholder: "e.g. 0x1234abcd..."
     }
   };
 
@@ -776,6 +770,21 @@
     if (!digits) return "";
     if (digits.startsWith("0") && digits.length === 10) return `254${digits.slice(1)}`;
     return digits;
+  }
+
+  function isKenyanMpesaPhone(value) {
+    const digits = String(value || "").replace(/\D/g, "");
+    return /^(?:0[71]\d{8}|254[71]\d{8}|[71]\d{8})$/.test(digits);
+  }
+
+  function createMpesaMethod(phone, name = "M-Pesa") {
+    return {
+      id: uid("method"),
+      type: "mpesa",
+      name,
+      detail: String(phone || "").trim(),
+      isDefault: true
+    };
   }
 
   function findLocalUserByIdentifier(users, identifier) {
@@ -1599,23 +1608,22 @@
           <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
         </svg>`;
     }
-    if (type === "crypto") {
-      return `
-        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
-          <rect width="40" height="40" rx="10" fill="#F7931A"/>
-          <path d="M25.6 18.4c.5-2.6-1.6-4-4.3-4.9l.9-3.5-2.1-.5-.8 3.4-1.7-.4.9-3.4-2.1-.5-.9 3.5-1.3-.3-2.9-.7-.6 2.3s1.6.4 1.5.4c.9.2 1 .8 1 1.2l-1.9 7.6c-.1.3-.4.7-1 .5 0 0-1.5-.4-1.5-.4l-1 2.4 2.8.7 1.5.4-.9 3.6 2.1.5.9-3.5 1.7.4-.9 3.5 2.1.5.9-3.6c3.6.7 6.4.4 7.5-2.9.9-2.6 0-4.2-2-5.1 1.4-.3 2.5-1.2 2.8-3.1Zm-5 6.9c-.7 2.6-5.1 1.2-6.6.8l1.2-4.7c1.4.4 6.1 1.1 5.4 3.9Zm.7-7c-.6 2.4-4.3 1.2-5.5.9l1.1-4.3c1.2.3 5.1.9 4.4 3.4Z" fill="#fff"/>
-        </svg>`;
-    }
     return icon("wallet");
   }
 
   function renderMethods() {
     const walletMethods = Array.isArray(state.user.wallet.methods) ? state.user.wallet.methods : [];
-    const methods = walletMethods.filter((method) => method?.type !== "bank");
-    if (methods.length !== walletMethods.length) {
-      if (methods.length && !methods.some((method) => method.isDefault)) {
-        methods[0].isDefault = true;
-      }
+    const methods = walletMethods.filter((method) => method?.type === "mpesa");
+    let methodsChanged = methods.length !== walletMethods.length;
+    if (!methods.length && isKenyanMpesaPhone(state.user.phone)) {
+      methods.push(createMpesaMethod(state.user.phone));
+      methodsChanged = true;
+    }
+    if (methods.length && !methods.some((method) => method.isDefault)) {
+      methods[0].isDefault = true;
+      methodsChanged = true;
+    }
+    if (methodsChanged) {
       state.user.wallet.methods = methods;
       const users = loadUsers();
       users[state.user.email.trim().toLowerCase()] = state.user;
@@ -1626,10 +1634,10 @@
 
     if (!methods.length) {
       container.innerHTML = emptyState(
-        "No payment methods connected",
-        "Connect M-Pesa for live payments or add a crypto wallet for demo tracking.",
+        "Add an M-Pesa number",
+        "Save a Kenyan M-Pesa number to use live ProwlPay deposits and withdrawals.",
         "phone",
-        `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add a method</button>`
+        `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add M-Pesa</button>`
       );
       return;
     }
@@ -1681,35 +1689,11 @@
     return transaction;
   }
 
-  function prepareMethodPicker(containerId, methods) {
-    const container = document.getElementById(containerId);
-    const defaultMethod = methods.find((method) => method.isDefault) || methods[0];
-
-    container.innerHTML = methods
-      .map((method) => {
-        const meta = METHOD_META[method.type] || METHOD_META.mpesa;
-        return `
-          <label class="method-option">
-            <input type="radio" name="${containerId}-choice" value="${escapeHtml(
-          method.id
-        )}" ${method.id === defaultMethod?.id ? "checked" : ""} />
-            <span class="method-option-icon method-option-logo">${methodLogoSvg(method.type)}</span>
-            <span class="method-option-copy">
-              <strong>${escapeHtml(method.name)}</strong>
-              <small>${escapeHtml(method.detail)}</small>
-            </span>
-            <span class="method-option-check">${icon("check")}</span>
-          </label>
-        `;
-      })
-      .join("");
-  }
-
   function requestDeposit() {
     if (!state.user.wallet.methods.length) {
       showToast(
-        "Add a payment method first",
-        "Use the payment methods card to connect M-Pesa or add a crypto wallet for demo tracking.",
+        "Add an M-Pesa number first",
+        "Save your Kenyan M-Pesa number in Payment methods to use live ProwlPay deposits.",
         "info"
       );
       switchView("settings");
@@ -1725,13 +1709,12 @@
   }
 
   function prepareDepositDialog() {
-    const methods = state.user.wallet.methods;
     clearFormError("deposit-error");
     $("#deposit-form").reset();
     $("#deposit-status").hidden = true;
     $("#deposit-submit").disabled = false;
     $("#deposit-submit").hidden = false;
-    prepareMethodPicker("deposit-methods", methods);
+    renderPrimaryMpesaMethod("deposit-primary-method");
     ensureProwlpayConfig();
     updateMpesaFeeBreakdown();
   }
@@ -1784,9 +1767,20 @@
     return false;
   }
 
-  function getSelectedDepositMethod() {
-    const methodId = $("input[name='deposit-methods-choice']:checked")?.value;
-    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
+  function getDefaultMpesaMethod() {
+    const methods = state.user?.wallet?.methods || [];
+    return methods.find((item) => item?.type === "mpesa" && item.isDefault) ||
+      methods.find((item) => item?.type === "mpesa") || null;
+  }
+
+  function renderPrimaryMpesaMethod(elementId) {
+    const element = document.getElementById(elementId);
+    const method = getDefaultMpesaMethod();
+    if (element) {
+      element.textContent = method
+        ? `Using M-Pesa · ${method.name} (${method.detail})`
+        : "Add an M-Pesa number in Payment methods to continue.";
+    }
   }
 
   function computeMpesaBreakdown(amountKes) {
@@ -1798,7 +1792,7 @@
   }
 
   function updateMpesaFeeBreakdown() {
-    const method = getSelectedDepositMethod();
+    const method = getDefaultMpesaMethod();
     const isMpesa = method?.type === "mpesa";
     const card = $("#mpesa-fee-breakdown");
     const submit = $("#deposit-submit");
@@ -1841,7 +1835,7 @@
   function requestWithdraw() {
     if (!state.user.wallet.methods.length) {
       showToast(
-        "Add a payment method first",
+        "Add an M-Pesa number first",
         "Withdrawals need somewhere to send the money.",
         "info"
       );
@@ -1854,20 +1848,19 @@
       return;
     }
 
-    prepareMethodPicker("withdraw-methods", state.user.wallet.methods);
     $("#withdraw-form").reset();
     clearFormError("withdraw-error");
     withdrawalRequest = readWithdrawalRequest(state.user.email);
     $("#withdraw-balance-hint").textContent = `Available: ${formatMoney(
       state.user.wallet.balance
     )}`;
+    renderPrimaryMpesaMethod("withdraw-primary-method");
     openDialog("withdraw-dialog");
     updateWithdrawFeePreview();
   }
 
   function getSelectedWithdrawMethod() {
-    const methodId = $("input[name='withdraw-methods-choice']:checked")?.value;
-    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
+    return getDefaultMpesaMethod();
   }
 
   function updateWithdrawFeePreview() {
@@ -1994,7 +1987,6 @@
   function openMethodDialog() {
     $("#method-form").reset();
     clearFormError("method-error");
-    updateMethodFieldHelp();
     openDialog("method-dialog");
   }
 
@@ -2027,10 +2019,7 @@
     contributeForm.addEventListener("submit", handleContributeSubmit);
     methodForm.addEventListener("submit", handleMethodSubmit);
 
-    $("#method-type").addEventListener("change", updateMethodFieldHelp);
-    $("#deposit-methods")?.addEventListener("change", updateMpesaFeeBreakdown);
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
-    $("#withdraw-methods")?.addEventListener("change", updateWithdrawFeePreview);
     $("#withdraw-amount")?.addEventListener("input", updateWithdrawFeePreview);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
@@ -2583,7 +2572,7 @@
         currency: "KES",
         lowBalanceThreshold: 500,
         alertsEnabled: true,
-        methods: [],
+        methods: isKenyanMpesaPhone(phone) ? [createMpesaMethod(phone)] : [],
         bills: [],
         goals: [],
         transactions: []
@@ -2949,10 +2938,9 @@
     event.preventDefault();
     clearFormError("deposit-error");
 
-    const methodId = $("input[name='deposit-methods-choice']:checked")?.value;
-    const method = state.user.wallet.methods.find((item) => item.id === methodId);
+    const method = getDefaultMpesaMethod();
     if (!method) {
-      setFormError("deposit-error", "Choose a payment method first.");
+      setFormError("deposit-error", "Add an M-Pesa number in Payment methods first.");
       return;
     }
 
@@ -2964,7 +2952,6 @@
 
     const amount = amountResult.value;
     const note = $("#deposit-note").value.trim();
-    const meta = METHOD_META[method.type] || METHOD_META.mpesa;
     const submit = $("#deposit-submit");
     const status = $("#deposit-status");
 
@@ -2972,42 +2959,6 @@
       submit.disabled = false;
       submit.textContent = "Send push request";
       status.hidden = true;
-    };
-
-    const completeDeposit = (depositNote, externalReference = "") => {
-      if (!state.user) return;
-      if (!state.isGuest) {
-        $("#deposit-dialog").close();
-        renderAll();
-        showToast(
-          "Demo payment only",
-          "This payment method is not connected to a live provider. No money was added.",
-          "info"
-        );
-        resetDepositUi();
-        return;
-      }
-      state.user.wallet.balance = round2(state.user.wallet.balance + amount);
-      const transaction = addTransaction(state.user, {
-        type: "deposit",
-        direction: "in",
-        title: `Deposit from ${meta.label}`,
-        amount,
-        method: method.name,
-        category: "Deposit",
-        note: depositNote,
-        ...(externalReference ? { reference: externalReference } : {})
-      });
-
-      saveCurrentUser();
-      $("#deposit-dialog").close();
-      renderAll();
-      showToast(
-        "Deposit complete",
-        `${formatMoney(amount)} was added from ${method.name}. Ref ${transaction.reference}.`,
-        "success"
-      );
-      resetDepositUi();
     };
 
     submit.disabled = true;
@@ -3135,14 +3086,6 @@
       return;
     }
 
-    submit.textContent = "Waiting for approval...";
-    $("#deposit-status-text").textContent =
-      `Push sent to ${method.name} (${method.detail}). Waiting for approval...`;
-
-    state.depositTimer = window.setTimeout(() => {
-      state.depositTimer = null;
-      completeDeposit(note || "Push payment deposit");
-    }, 1500);
   }
 
   /* ---------- 17. Withdraw ---------- */
@@ -3625,40 +3568,23 @@
 
   /* ---------- 21. Payment methods ---------- */
 
-  function updateMethodFieldHelp() {
-    const type = $("#method-type").value;
-    const meta = METHOD_META[type] || METHOD_META.mpesa;
-    $("#method-detail-label").textContent = meta.detailLabel;
-    $("#method-detail").placeholder = meta.placeholder;
-  }
-
   function handleMethodSubmit(event) {
     event.preventDefault();
     clearFormError("method-error");
 
-    const type = $("#method-type").value;
-    const meta = METHOD_META[type];
+    const meta = METHOD_META.mpesa;
     const detail = $("#method-detail").value.trim();
     const nickname = $("#method-nickname").value.trim();
     const makeDefault = $("#method-default").checked;
 
-    if (!meta) {
-      setFormError("method-error", "Choose a valid payment type.");
-      return;
-    }
     if (detail.length < 4) {
       setFormError("method-error", `Enter a valid ${meta.detailLabel.toLowerCase()}.`);
       return;
     }
-    if (type === "mpesa" && !/^[+\d\s()-]{7,20}$/.test(detail)) {
+    if (!/^[+\d\s()-]{7,20}$/.test(detail) || !isKenyanMpesaPhone(detail)) {
       setFormError("method-error", "Enter a valid M-Pesa phone number.");
       return;
     }
-    if (type === "crypto" && detail.length < 20) {
-      setFormError("method-error", "A crypto wallet address is usually longer than 20 characters.");
-      return;
-    }
-
     const methods = state.user.wallet.methods;
     const shouldDefault = makeDefault || methods.length === 0;
 
@@ -3670,7 +3596,7 @@
 
     methods.push({
       id: uid("method"),
-      type,
+      type: "mpesa",
       name: nickname || meta.label,
       detail,
       isDefault: shouldDefault

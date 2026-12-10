@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 const DEFAULT_PROWLPAY_BASE_URL = "https://api.prowlpay.co.ke/v1";
 const DEFAULT_DEPOSIT_FEE_RATE = 0.025;
 export const MIN_MPESA_DEPOSIT_KES = 50;
@@ -89,10 +91,13 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
     throw err;
   }
 
+  const txReference =
+    String(reference || "").trim() ||
+    `MW-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
   const body = {
     phone: String(phone),
     amount: roundedAmount,
-    ...(reference ? { reference: String(reference) } : {}),
+    reference: txReference,
     ...(callbackUrl ? { callback_url: String(callbackUrl) } : {})
   };
 
@@ -119,12 +124,12 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
   const providerReference = String(
     data?.provider_reference ||
       json.provider_reference ||
-    data?.CheckoutRequestID ||
+      data?.CheckoutRequestID ||
       data?.checkout_request_id ||
       data?.reference ||
       data?.id ||
       json.id ||
-      ""
+      txReference
   ).trim();
 
   if (!res.ok || json.success === false || !providerReference) {

@@ -650,7 +650,9 @@ app.get("/api/paypal/config", (_req, res) => {
     ok: true,
     clientId: config.clientId,
     currency: config.currency,
-    kesPerUsd: config.kesPerUsd
+    kesPerUsd: config.kesPerUsd,
+    baseUrl: config.baseUrl,
+    secretLength: config.secretLength
   });
 });
 

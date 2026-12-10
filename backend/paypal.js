@@ -6,12 +6,19 @@ let cachedToken = {
   expiresAt: 0
 };
 
-function getPayPalCredentials() {
-  const clientId = (process.env.PAYPAL_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.PAYPAL_CLIENT_SECRET || "").trim();
-  const baseUrl = (process.env.PAYPAL_BASE_URL || DEFAULT_PAYPAL_BASE_URL)
+function cleanEnv(value) {
+  return String(value || "")
     .trim()
-    .replace(/\/+$/, "");
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+}
+
+function getPayPalCredentials() {
+  const clientId = cleanEnv(process.env.PAYPAL_CLIENT_ID);
+  const clientSecret = cleanEnv(process.env.PAYPAL_CLIENT_SECRET);
+  const baseUrl = (cleanEnv(process.env.PAYPAL_BASE_URL) || DEFAULT_PAYPAL_BASE_URL)
+    .replace(/\/+$/, "")
+    .replace(/\/v[12]$/i, "");
   const kesPerUsd = Math.max(1, Number(process.env.PAYPAL_KES_PER_USD) || DEFAULT_KES_PER_USD);
   return { clientId, clientSecret, baseUrl, kesPerUsd };
 }
@@ -22,11 +29,13 @@ export function isPayPalConfigured() {
 }
 
 export function getPayPalPublicConfig() {
-  const { clientId, kesPerUsd } = getPayPalCredentials();
+  const { clientId, clientSecret, baseUrl, kesPerUsd } = getPayPalCredentials();
   return {
     clientId,
     currency: "USD",
-    kesPerUsd
+    kesPerUsd,
+    baseUrl,
+    secretLength: clientSecret.length
   };
 }
 

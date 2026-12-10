@@ -1906,7 +1906,7 @@
     const amount = Number(rawAmount);
     preview.hidden = false;
     if (!Number.isInteger(amount) || amount < 10) {
-      preview.textContent = "Enter a whole amount of at least KES 10 to see the ProwlPay fee.";
+      preview.textContent = "Minimum withdrawal is KES 10. Enter a whole KES amount to see the ProwlPay fee.";
       return;
     }
 
@@ -1926,9 +1926,9 @@
 
       preview.dataset.amount = String(amount);
       preview.dataset.total = String(quote.data.total);
-      preview.textContent = `Withdrawal: ${formatMoney(quote.data.amount)} · ProwlPay fee: ${formatMoney(
+      preview.textContent = `Withdrawal Amount: ${formatMoney(quote.data.amount)} · Service Fee: ${formatMoney(
         quote.data.fee
-      )} · Total deducted: ${formatMoney(quote.data.total)}`;
+      )} · Total Deducted: ${formatMoney(quote.data.total)}`;
     }, 250);
   }
 
@@ -3170,7 +3170,7 @@
 
     const amount = amountResult.value;
     if (!Number.isInteger(amount) || amount < 10) {
-      setFormError("withdraw-error", "Enter a whole KES amount of at least KES 10.");
+      setFormError("withdraw-error", "Minimum withdrawal is KES 10. Enter a whole KES amount.");
       return;
     }
 

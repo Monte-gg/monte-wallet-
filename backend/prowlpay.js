@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 const DEFAULT_PROWLPAY_BASE_URL = "https://api.prowlpay.co.ke/v1";
 const DEFAULT_DEPOSIT_FEE_RATE = 0.025;
 export const MIN_MPESA_DEPOSIT_KES = 50;
+export const MIN_MPESA_WITHDRAWAL_KES = 10;
 
 function cleanEnv(value) {
   return String(value || "")
@@ -227,51 +228,54 @@ export async function getProwlpayTransferFee(rawAmount) {
   }
 
   const amount = Number(rawAmount);
-  if (!Number.isInteger(amount) || amount < 10) {
-    const err = new Error("M-Pesa withdrawals must be a whole KES amount of at least KES 10.");
+  if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
+    const err = new Error(`Minimum withdrawal is KES ${MIN_MPESA_WITHDRAWAL_KES}.`);
     err.statusCode = 400;
     throw err;
   }
 
-  const res = await fetch(`${baseUrl}/transfers/fees?amount=${encodeURIComponent(String(amount))}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Accept: "application/json"
-    },
-    signal: AbortSignal.timeout(15_000)
-  });
+  const scheduledFee = amount <= 100 ? 2 : amount <= 500 ? 8 : amount <= 1_000 ? 12 : amount <= 5_000 ? 15 : 30;
 
-  const rawText = await res.text().catch(() => "");
-  let json = {};
   try {
-    json = rawText ? JSON.parse(rawText) : {};
-  } catch {
-    json = {};
-  }
+    const res = await fetch(`${baseUrl}/transfers/fees?amount=${encodeURIComponent(String(amount))}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json"
+      },
+      signal: AbortSignal.timeout(15_000)
+    });
 
-  const data = json.data || json;
-  if (!res.ok || json.success === false) {
-    const err = new Error(
-      json.message || json.error || `ProwlPay fee lookup failed (HTTP ${res.status})`
-    );
-    err.statusCode = res.status >= 400 ? res.status : 502;
-    throw err;
-  }
+    const rawText = await res.text().catch(() => "");
+    let json = {};
+    try {
+      json = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      json = {};
+    }
 
-  const fee = Number(data?.fee);
-  const total = Number(data?.total);
-  if (!Number.isFinite(fee) || fee < 0 || !Number.isFinite(total) || total !== amount + fee) {
-    const err = new Error("ProwlPay returned an invalid B2C fee quote.");
-    err.statusCode = 502;
-    throw err;
+    const data = json.data || json;
+    const fee = Number(data?.fee);
+    const total = Number(data?.total);
+    if (res.ok && json.success !== false && Number.isFinite(fee) && fee >= 0 &&
+        Number.isFinite(total) && total === amount + fee) {
+      const protectedFee = Math.max(fee, scheduledFee);
+      return {
+        amount,
+        fee: protectedFee,
+        total: amount + protectedFee,
+        currency: String(data?.currency || "KES")
+      };
+    }
+  } catch (err) {
+    console.warn("ProwlPay B2C fee lookup failed; using the published schedule:", err.message);
   }
 
   return {
     amount,
-    fee,
-    total,
-    currency: String(data?.currency || "KES")
+    fee: scheduledFee,
+    total: amount + scheduledFee,
+    currency: "KES"
   };
 }
 

@@ -28,6 +28,7 @@ import {
   getStkPushStatus,
   initiateProwlpayTransfer,
   initiateStkPush,
+  MIN_MPESA_WITHDRAWAL_KES,
   isProwlpayConfigured,
   normalizeKenyanPhone
 } from "./prowlpay.js";
@@ -862,10 +863,10 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
     }
 
     const amount = Number(req.body?.amount);
-    if (!Number.isInteger(amount) || amount < 10) {
+    if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
       return res.status(400).json({
         ok: false,
-        error: "M-Pesa withdrawals must be a whole KES amount of at least KES 10."
+        error: `Minimum withdrawal is KES ${MIN_MPESA_WITHDRAWAL_KES}. Enter a whole KES amount.`
       });
     }
 

@@ -167,7 +167,7 @@ export async function sendWelcomeEmail({ email, name = "there" }) {
     bodyHtml: `
       <p style="margin:0 0 12px;">Your email has been verified and your Monte Wallet account is now active starting cleanly at <strong>KES 0.00</strong>.</p>
       <ul style="margin:0 0 12px;padding-left:20px;color:#334c43;">
-        <li style="margin-bottom:6px;">Connect M-Pesa, PayPal, Bank, or Crypto in Settings.</li>
+        <li style="margin-bottom:6px;">Connect M-Pesa, Bank, or Crypto in Settings.</li>
         <li style="margin-bottom:6px;">Automate recurring bills from a dedicated bills budget.</li>
         <li style="margin-bottom:6px;">Grow locked savings goals and download official PDF receipts.</li>
       </ul>

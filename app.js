@@ -44,12 +44,6 @@
       detailLabel: "M-Pesa phone number",
       placeholder: "e.g. 0712 345 678"
     },
-    paypal: {
-      label: "PayPal",
-      icon: "mail",
-      detailLabel: "PayPal email address",
-      placeholder: "e.g. you@example.com"
-    },
     bank: {
       label: "Bank account",
       icon: "bank",
@@ -122,11 +116,6 @@
     pendingSignup: null,
     resendCooldownTimer: null,
     forgotPinSession: null,
-    paypal: {
-      config: null,
-      sdkPromise: null,
-      rendered: false
-    },
     theme: "light",
     backend: {
       url: API_BASE_URL,
@@ -805,7 +794,7 @@
         alertsEnabled: true,
         methods: [
           { id: "g_m1", type: "mpesa", name: "M-Pesa", detail: "0712 345 678", isDefault: true },
-          { id: "g_m2", type: "paypal", name: "PayPal", detail: "you@gmail.com", isDefault: false }
+          { id: "g_m2", type: "bank", name: "KCB Bank", detail: "1234567890", isDefault: false }
         ],
         bills: [
           { id: "g_b1", name: "Home Wi-Fi", amount: 3000, dueDay: 15, active: true, lastPaidMonth: "" },
@@ -1528,14 +1517,6 @@
           <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
         </svg>`;
     }
-    if (type === "paypal") {
-      return `
-        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
-          <rect width="40" height="40" rx="10" fill="#003087"/>
-          <path d="M14.5 29h-3.4a.8.8 0 0 1-.8-.9l2.7-16.8a1 1 0 0 1 1-.8h7.4c3.9 0 6.3 1.9 5.7 5.6-.5 3.3-2.9 5.1-6.5 5.1h-2.9l-1.1 6.9a1 1 0 0 1-1 .9h-1.1Z" fill="#fff"/>
-          <path d="M19.8 31h-3a.7.7 0 0 1-.7-.8l2.1-13a.9.9 0 0 1 .9-.7h5.8c3.1 0 5 1.5 4.5 4.5-.4 2.7-2.4 4.2-5.3 4.2h-2.3l-.9 5.1a.9.9 0 0 1-.9.7h-.2Z" fill="#009CDE"/>
-        </svg>`;
-    }
     if (type === "bank") {
       return `
         <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -1564,7 +1545,7 @@
     if (!methods.length) {
       container.innerHTML = emptyState(
         "No payment methods connected",
-        "Add M-Pesa, PayPal, a bank account or a crypto wallet to send and receive money.",
+        "Add M-Pesa, a bank account or a crypto wallet to send and receive money.",
         "phone",
         `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add a method</button>`
       );
@@ -1646,7 +1627,7 @@
     if (!state.user.wallet.methods.length) {
       showToast(
         "Add a payment method first",
-        "Use the payment methods card to connect M-Pesa, PayPal, a bank or crypto wallet.",
+        "Use the payment methods card to connect M-Pesa, a bank or crypto wallet.",
         "info"
       );
       switchView("settings");
@@ -1667,269 +1648,10 @@
     $("#deposit-form").reset();
     $("#deposit-status").hidden = true;
     $("#deposit-submit").disabled = false;
+    $("#deposit-submit").hidden = false;
     $("#deposit-submit").textContent = "Send push request";
     prepareMethodPicker("deposit-methods", methods);
-    syncDepositMethodUI();
-  }
-
-  function getSelectedDepositMethod() {
-    const methodId = $("input[name='deposit-methods-choice']:checked")?.value;
-    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
-  }
-
-  function updatePayPalUsdPreview() {
-    const preview = $("#paypal-usd-preview");
-    if (!preview) return;
-    const kesPerUsd = state.paypal.config?.kesPerUsd || 130;
-    const raw = Number($("#deposit-amount")?.value);
-    if (!Number.isFinite(raw) || raw < 1) {
-      preview.textContent = `Enter an amount in KES to pay securely with PayPal (1 USD ≈ KES ${kesPerUsd}).`;
-      return;
-    }
-    const usd = Math.max(0.01, Math.round(((raw / kesPerUsd) + Number.EPSILON) * 100) / 100);
-    preview.textContent = `PayPal checkout total: $${usd.toFixed(2)} USD (KES ${raw.toLocaleString("en-KE")} at 1 USD ≈ KES ${kesPerUsd}).`;
-  }
-
-  async function ensureBackendAuthToken() {
-    if (getAuthToken()) return true;
-    if (!state.user || state.isGuest) return false;
-
-    const loginRes = await apiFetch("/api/wallet/login", {
-      method: "POST",
-      body: { email: state.user.email, identifier: state.user.email, pinHash: state.user.pinHash },
-      timeoutMs: 12_000
-    });
-    if (loginRes.ok && loginRes.data?.token) {
-      saveAuthToken(loginRes.data.token);
-      return true;
-    }
-
-    if (loginRes.status === 404) {
-      const signupRes = await apiFetch("/api/wallet/signup", {
-        method: "POST",
-        body: {
-          fullName: state.user.fullName,
-          email: state.user.email,
-          phone: state.user.phone || "",
-          country: state.user.country || "Kenya",
-          authProvider: state.user.authProvider || "email",
-          pinHash: state.user.pinHash,
-          wallet: state.user.wallet
-        },
-        timeoutMs: 12_000
-      });
-      if (signupRes.ok && signupRes.data?.token) {
-        saveAuthToken(signupRes.data.token);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  async function loadPayPalSdk() {
-    if (!state.paypal.config) {
-      const configRes = await apiFetch("/api/paypal/config", { timeoutMs: 15_000 });
-      if (!configRes.ok || !configRes.data?.clientId) {
-        throw new Error(configRes.data?.error || "PayPal checkout is currently unavailable.");
-      }
-      state.paypal.config = configRes.data;
-      updatePayPalUsdPreview();
-    }
-
-    if (window.paypal?.Buttons) {
-      return { paypal: window.paypal, config: state.paypal.config };
-    }
-
-    if (!state.paypal.sdkPromise) {
-      const { clientId } = state.paypal.config;
-      state.paypal.sdkPromise = new Promise((resolve, reject) => {
-        const existing = document.querySelector('script[data-monte-paypal-sdk="true"]');
-        if (existing) existing.remove();
-        const script = document.createElement("script");
-        script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
-          clientId
-        )}&currency=USD&intent=capture`;
-        script.async = true;
-        script.dataset.montePaypalSdk = "true";
-        script.onload = () => {
-          if (window.paypal?.Buttons) {
-            resolve(window.paypal);
-          } else {
-            state.paypal.sdkPromise = null;
-            reject(new Error("PayPal SDK loaded but Buttons API is unavailable."));
-          }
-        };
-        script.onerror = () => {
-          state.paypal.sdkPromise = null;
-          reject(new Error("Failed to load PayPal SDK. Check your internet connection."));
-        };
-        document.head.appendChild(script);
-      });
-    }
-
-    const paypal = await state.paypal.sdkPromise;
-    return { paypal, config: state.paypal.config };
-  }
-
-  async function mountPayPalButtons() {
-    const container = $("#paypal-button-container");
-    if (!container) return;
-
-    container.innerHTML = `<p class="form-hint">Loading live PayPal Checkout...</p>`;
-    clearFormError("deposit-error");
-
-    try {
-      const { paypal } = await loadPayPalSdk();
-      // Abort if user switched away from PayPal while SDK was loading
-      if (getSelectedDepositMethod()?.type !== "paypal") return;
-
-      container.innerHTML = "";
-      await paypal
-        .Buttons({
-          style: {
-            layout: "vertical",
-            shape: "rect",
-            label: "paypal",
-            height: 44
-          },
-          onClick(_data, actions) {
-            clearFormError("deposit-error");
-            const amountResult = amountFrom($("#deposit-amount"));
-            if (amountResult.error) {
-              setFormError("deposit-error", amountResult.error);
-              return actions.reject();
-            }
-            return actions.resolve();
-          },
-          async createOrder() {
-            clearFormError("deposit-error");
-            const method = getSelectedDepositMethod();
-            const amountResult = amountFrom($("#deposit-amount"));
-            if (amountResult.error) {
-              setFormError("deposit-error", amountResult.error);
-              throw new Error(amountResult.error);
-            }
-
-            const hasAuth = await ensureBackendAuthToken();
-            if (!hasAuth) {
-              const msg = "Please log out and log back in to authenticate live PayPal deposits.";
-              setFormError("deposit-error", msg);
-              throw new Error(msg);
-            }
-
-            const res = await apiFetch("/api/paypal/create-order", {
-              method: "POST",
-              body: {
-                amount: amountResult.value,
-                note: $("#deposit-note").value.trim(),
-                methodName: method?.name || "PayPal"
-              },
-              timeoutMs: 20_000
-            });
-
-            if (!res.ok || !res.data?.orderId) {
-              const msg = res.data?.error || "Could not start PayPal checkout. Please try again.";
-              setFormError("deposit-error", msg);
-              throw new Error(msg);
-            }
-            return res.data.orderId;
-          },
-          async onApprove(data) {
-            clearFormError("deposit-error");
-            const statusEl = $("#deposit-status");
-            const statusTitle = $("#deposit-status-title");
-            const statusText = $("#deposit-status-text");
-            if (statusEl) statusEl.hidden = false;
-            if (statusTitle) statusTitle.textContent = "Completing PayPal payment";
-            if (statusText) {
-              statusText.textContent = "Capturing payment and crediting your Monte Wallet balance...";
-            }
-
-            try {
-              const method = getSelectedDepositMethod();
-              const res = await apiFetch("/api/paypal/capture-order", {
-                method: "POST",
-                body: {
-                  orderId: data.orderID,
-                  note: $("#deposit-note").value.trim(),
-                  methodName: method?.name || "PayPal"
-                },
-                timeoutMs: 25_000
-              });
-
-              if (!res.ok || !res.data?.ok) {
-                setFormError(
-                  "deposit-error",
-                  res.data?.error || "PayPal capture failed. Your balance was not modified."
-                );
-                return;
-              }
-
-              if (res.data.user) {
-                state.user = res.data.user;
-                const users = loadUsers();
-                users[state.user.email.trim().toLowerCase()] = state.user;
-                writeUsers(users);
-              }
-
-              $("#deposit-dialog").close();
-              renderAll();
-              const tx = res.data.transaction;
-              const ref = tx?.reference || res.data.captureId || data.orderID;
-              showToast(
-                "PayPal deposit complete",
-                `${formatMoney(tx?.amount || res.data.amountKes || 0)} credited to your wallet. Ref ${ref}.`,
-                "success"
-              );
-            } finally {
-              if (statusEl) statusEl.hidden = true;
-            }
-          },
-          onCancel() {
-            const statusEl = $("#deposit-status");
-            if (statusEl) statusEl.hidden = true;
-            setFormError("deposit-error", "PayPal checkout was cancelled. No money was charged.");
-          },
-          onError(err) {
-            console.error("PayPal Buttons error:", err);
-            const statusEl = $("#deposit-status");
-            if (statusEl) statusEl.hidden = true;
-            if (!$("#deposit-error").textContent) {
-              setFormError("deposit-error", "PayPal checkout failed. Please try again.");
-            }
-          }
-        })
-        .render("#paypal-button-container");
-      state.paypal.rendered = true;
-    } catch (error) {
-      container.innerHTML = "";
-      setFormError(
-        "deposit-error",
-        error?.message || "Could not load PayPal Checkout right now."
-      );
-    }
-  }
-
-  function syncDepositMethodUI() {
-    const method = getSelectedDepositMethod();
-    const isPayPal = method?.type === "paypal";
-    const paypalWrap = $("#paypal-checkout-wrap");
-    const submitBtn = $("#deposit-submit");
-    const hint = $("#deposit-balance-hint");
-
-    clearFormError("deposit-error");
-    if (paypalWrap) paypalWrap.hidden = !isPayPal;
-    if (submitBtn) submitBtn.hidden = isPayPal;
-
-    if (isPayPal) {
-      if (hint) {
-        hint.textContent = "Live PayPal checkout (billed in USD). Your KES wallet balance and PDF receipt update immediately on capture.";
-      }
-      updatePayPalUsdPreview();
-      mountPayPalButtons();
-    } else if (hint) {
-      hint.textContent = "Funds are credited immediately after payment confirmation.";
-    }
+    $("#deposit-balance-hint").textContent = "Funds are credited immediately after payment confirmation.";
   }
 
   function requestWithdraw() {
@@ -2059,8 +1781,6 @@
     methodForm.addEventListener("submit", handleMethodSubmit);
 
     $("#method-type").addEventListener("change", updateMethodFieldHelp);
-    $("#deposit-methods")?.addEventListener("change", syncDepositMethodUI);
-    $("#deposit-amount")?.addEventListener("input", updatePayPalUsdPreview);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
 
@@ -2984,10 +2704,6 @@
       setFormError("deposit-error", "Choose a payment method first.");
       return;
     }
-    if (method.type === "paypal") {
-      setFormError("deposit-error", "Use the PayPal button above to complete your live PayPal deposit.");
-      return;
-    }
 
     const amountResult = amountFrom($("#deposit-amount"));
     if (amountResult.error) {
@@ -3507,10 +3223,6 @@
     }
     if (detail.length < 4) {
       setFormError("method-error", `Enter a valid ${meta.detailLabel.toLowerCase()}.`);
-      return;
-    }
-    if (type === "paypal" && !isEmail(detail)) {
-      setFormError("method-error", "Enter a valid PayPal email address.");
       return;
     }
     if (type === "mpesa" && !/^[+\d\s()-]{7,20}$/.test(detail)) {

@@ -133,7 +133,7 @@
 
             <div class="mock-float mock-receive">
               <span class="mock-float-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
-              <span><strong>Instant deposits</strong><small>M-Pesa, PayPal &amp; Bank</small></span>
+              <span><strong>Instant deposits</strong><small>M-Pesa, Bank &amp; Crypto</small></span>
               <span class="mock-check"><svg class="icon"><use href="#icon-check"></use></svg></span>
             </div>
 
@@ -156,7 +156,6 @@
           <p>Everything you need to practise healthy money habits</p>
           <div class="trust-pills">
             <span>M-Pesa</span>
-            <span>PayPal</span>
             <span>Bank</span>
             <span>Crypto</span>
             <span>Loggy3</span>
@@ -205,7 +204,7 @@
             <article class="feature-card">
               <div class="feature-icon coral"><svg class="icon"><use href="#icon-phone"></use></svg></div>
               <h3>Your favourite payment methods</h3>
-              <p>Connect M-Pesa, PayPal, a bank account or a crypto wallet and pick a default for quick funding.</p>
+              <p>Connect M-Pesa, a bank account or a crypto wallet and pick a default for quick funding.</p>
             </article>
 
             <article class="feature-card feature-card-wide">
@@ -244,7 +243,7 @@
               <span class="step-number">02</span>
               <div>
                 <h3>Add money and payment methods</h3>
-                <p>Connect M-Pesa, PayPal, a bank account or crypto wallet, then simulate a push deposit.</p>
+                <p>Connect M-Pesa, a bank account or crypto wallet, then fund your balance in seconds.</p>
               </div>
             </li>
             <li>
@@ -946,11 +945,6 @@
         <input type="text" id="deposit-note" maxlength="80" placeholder="e.g. Weekly top-up" />
       </label>
 
-      <div class="paypal-checkout-wrap" id="paypal-checkout-wrap" hidden>
-        <p class="paypal-usd-preview" id="paypal-usd-preview">Enter an amount in KES to pay securely with PayPal (USD).</p>
-        <div id="paypal-button-container"></div>
-      </div>
-
       <div class="pay-status" id="deposit-status" hidden>
         <span class="spinner"></span>
         <div>
@@ -1222,7 +1216,6 @@
         <span>Payment type</span>
         <select id="method-type">
           <option value="mpesa">M-Pesa</option>
-          <option value="paypal">PayPal</option>
           <option value="bank">Bank account</option>
           <option value="crypto">Crypto wallet</option>
         </select>

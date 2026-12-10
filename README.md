@@ -124,7 +124,7 @@ Add the receipt dialog, text download, print styles, toasts and validation messa
 
 ### Wallet
 - Available balance in KES (display can be switched to USD, EUR or GBP)
-- Deposit using M-Pesa, PayPal, bank or crypto
+- Deposit using M-Pesa, bank or crypto
 - Simulated push-payment prompt
 - Withdrawal with balance check and PIN check
 - Incoming money from friends or platforms such as Loggy3
@@ -212,7 +212,7 @@ renderAll();
 > The banner only appears when alerts are enabled, the threshold is greater than zero, and the balance is **below** the threshold. A balance equal to the threshold is not below it.
 
 > ### Fix 6: A new account cannot deposit
-> That is intentional. A new account has no connected payment method. Add M-Pesa, PayPal, bank or crypto in **Settings → Payment methods**, then try again.
+> That is intentional. A new account has no connected payment method. Add M-Pesa, bank or crypto in **Settings → Payment methods**, then try again.
 
 > ### Fix 7: The PIN is rejected after changing it
 > The PIN is hashed with `crypto.subtle`. The comparison happens asynchronously, so the button briefly shows “Checking PIN…”. Do not refresh in the middle of that check.

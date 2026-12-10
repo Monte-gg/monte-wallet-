@@ -1925,6 +1925,87 @@
     openDialog("receive-dialog");
   }
 
+  function openPaymentLinkDialog() {
+    if (!state.user || guardGuestAction("request a live M-Pesa deposit")) return;
+    $("#payment-link-form").reset();
+    clearFormError("payment-link-error");
+    $("#payment-link-result").hidden = true;
+    $("#payment-link-create-actions").hidden = false;
+    updatePaymentLinkFeePreview();
+    openDialog("payment-link-dialog");
+  }
+
+  function updatePaymentLinkFeePreview() {
+    const amount = Number($("#payment-link-amount")?.value);
+    const fee = $("#payment-link-fee");
+    if (!fee) return;
+    if (!Number.isInteger(amount) || amount < 10) {
+      fee.textContent = "Minimum deposit request is KES 10. The M-Pesa service fee is added to the amount.";
+      return;
+    }
+    const breakdown = computeMpesaBreakdown(amount);
+    fee.textContent = `Wallet Credit: ${formatMoney(breakdown.walletAmount)} · Service Fee: ${formatMoney(breakdown.serviceFee)} · Total M-Pesa Prompt: ${formatMoney(breakdown.totalStkAmount)}`;
+  }
+
+  async function handlePaymentLinkSubmit(event) {
+    event.preventDefault();
+    clearFormError("payment-link-error");
+    const amount = Number($("#payment-link-amount").value);
+    if (!Number.isInteger(amount) || amount < 10) {
+      setFormError("payment-link-error", "Minimum deposit request is KES 10. Enter a whole KES amount.");
+      return;
+    }
+    const submit = $("#payment-link-submit");
+    submit.disabled = true;
+    submit.textContent = "Creating link...";
+    try {
+      if (!(await ensureBackendAuthToken())) throw new Error("Please log out and log back in before creating a payment link.");
+      const response = await apiFetch("/api/prowlpay/deposit-links", {
+        method: "POST",
+        body: { amount, note: $("#payment-link-note").value.trim() }
+      });
+      if (!response.ok || !response.data?.token) throw new Error(response.data?.error || "Could not create a payment link.");
+      const url = new URL("payment.html", window.location.href);
+      url.search = "";
+      url.hash = "";
+      url.searchParams.set("link", response.data.token);
+      $("#payment-link-url").value = url.toString();
+      $("#payment-link-result").hidden = false;
+      $("#payment-link-create-actions").hidden = true;
+      $("#payment-link-fee").textContent = `Wallet Credit: ${formatMoney(response.data.amount)} · Service Fee: ${formatMoney(response.data.serviceFee)} · Total M-Pesa Prompt: ${formatMoney(response.data.totalCharged)}`;
+    } catch (error) {
+      setFormError("payment-link-error", error.message || "Could not create a payment link.");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Create payment link";
+    }
+  }
+
+  async function copyPaymentLink() {
+    const url = $("#payment-link-url").value;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Link copied", "Send it to the person who will pay by M-Pesa.", "success");
+    } catch {
+      $("#payment-link-url").select();
+      document.execCommand("copy");
+      showToast("Link ready", "Copy the selected link and send it to your payer.", "info");
+    }
+  }
+
+  async function sharePaymentLink() {
+    const url = $("#payment-link-url").value;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Monte Wallet M-Pesa deposit", text: "Use this link to deposit to my Monte Wallet by M-Pesa.", url });
+        return;
+      } catch (error) {
+        if (error?.name === "AbortError") return;
+      }
+    }
+    await copyPaymentLink();
+  }
+
   function openAllocateDialog() {
     if (state.user.wallet.balance <= 0) {
       showToast("No available balance", "Add money before funding your bills budget.", "info");
@@ -2000,6 +2081,7 @@
     const depositForm = $("#deposit-form");
     const withdrawForm = $("#withdraw-form");
     const receiveForm = $("#receive-form");
+    const paymentLinkForm = $("#payment-link-form");
     const allocateForm = $("#allocate-form");
     const billForm = $("#bill-form");
     const goalForm = $("#goal-form");
@@ -2013,6 +2095,7 @@
     depositForm.addEventListener("submit", handleDepositSubmit);
     withdrawForm.addEventListener("submit", handleWithdrawSubmit);
     receiveForm.addEventListener("submit", handleReceiveSubmit);
+    paymentLinkForm.addEventListener("submit", handlePaymentLinkSubmit);
     allocateForm.addEventListener("submit", handleAllocateSubmit);
     billForm.addEventListener("submit", handleBillSubmit);
     goalForm.addEventListener("submit", handleGoalSubmit);
@@ -2020,6 +2103,9 @@
     methodForm.addEventListener("submit", handleMethodSubmit);
 
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
+    $("#payment-link-amount")?.addEventListener("input", updatePaymentLinkFeePreview);
+    $("#payment-link-copy")?.addEventListener("click", copyPaymentLink);
+    $("#payment-link-share")?.addEventListener("click", sharePaymentLink);
     $("#withdraw-amount")?.addEventListener("input", updateWithdrawFeePreview);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
@@ -2212,6 +2298,10 @@
     }
     if (name === "receive") {
       openReceiveDialog();
+      return;
+    }
+    if (name === "request-deposit") {
+      openPaymentLinkDialog();
       return;
     }
     if (name === "allocate") {
@@ -4027,3 +4117,4 @@
     }, 3600);
   }
 })();
+

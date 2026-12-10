@@ -28,6 +28,7 @@ import {
   getStkPushStatus,
   initiateProwlpayTransfer,
   initiateStkPush,
+  MIN_MPESA_DEPOSIT_KES,
   MIN_MPESA_WITHDRAWAL_KES,
   isProwlpayConfigured,
   normalizeKenyanPhone
@@ -207,6 +208,46 @@ function requireWalletAuth(req, res, next) {
   }
   req.walletAuth = claims;
   return next();
+}
+
+const depositLinkSecret = crypto
+  .createHmac("sha256", TOKEN_SECRET)
+  .update("monte-wallet-deposit-link-v1")
+  .digest();
+
+function createDepositLinkToken({ email, fullName, amount, note }) {
+  const claims = JSON.stringify({
+    scope: "deposit-link",
+    id: crypto.randomUUID(),
+    email: normalizeEmail(email),
+    fullName: String(fullName || "Monte Wallet user").slice(0, 80),
+    amount: Number(amount),
+    note: String(note || "").slice(0, 80),
+    exp: Date.now() + 30 * 24 * 60 * 60 * 1000
+  });
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", depositLinkSecret, iv);
+  const ciphertext = Buffer.concat([cipher.update(claims, "utf8"), cipher.final()]);
+  return `${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${ciphertext.toString("base64url")}`;
+}
+
+function verifyDepositLinkToken(token) {
+  const [encodedIv, encodedTag, encodedCiphertext, extra] = String(token || "").split(".");
+  if (!encodedIv || !encodedTag || !encodedCiphertext || extra) return null;
+  try {
+    const decipher = crypto.createDecipheriv("aes-256-gcm", depositLinkSecret, Buffer.from(encodedIv, "base64url"));
+    decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
+    const claims = JSON.parse(Buffer.concat([
+      decipher.update(Buffer.from(encodedCiphertext, "base64url")),
+      decipher.final()
+    ]).toString("utf8"));
+    if (claims.scope !== "deposit-link" || !claims.id || !EMAIL_RE.test(claims.email) ||
+        !Number.isInteger(claims.amount) || claims.amount < MIN_MPESA_DEPOSIT_KES ||
+        !claims.exp || Date.now() > claims.exp) return null;
+    return claims;
+  } catch {
+    return null;
+  }
 }
 
 function defaultWallet(wallet = {}, phone = "") {
@@ -896,6 +937,100 @@ app.get("/api/prowlpay/config", (_req, res) => {
   });
 });
 
+app.post("/api/prowlpay/deposit-links", requireWalletAuth, async (req, res) => {
+  const amount = Number(req.body?.amount);
+  if (!Number.isInteger(amount) || amount < MIN_MPESA_DEPOSIT_KES) {
+    return res.status(400).json({ ok: false, error: `Minimum deposit request is KES ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KES amount.` });
+  }
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const token = createDepositLinkToken({
+      email: user.email,
+      fullName: user.fullName,
+      amount,
+      note: String(req.body?.note || "").trim().slice(0, 80)
+    });
+    const breakdown = calculateDepositBreakdown(amount);
+    return res.json({ ok: true, token, amount: breakdown.walletAmount, serviceFee: breakdown.serviceFee, totalCharged: breakdown.totalStkAmount, expiresInDays: 30 });
+  } catch (err) {
+    console.error("POST /api/prowlpay/deposit-links failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not create deposit link." });
+  }
+});
+
+app.get("/api/prowlpay/deposit-links/:token", (req, res) => {
+  const claims = verifyDepositLinkToken(req.params.token);
+  if (!claims) return res.status(404).json({ ok: false, error: "This payment link is invalid or has expired." });
+  const breakdown = calculateDepositBreakdown(claims.amount);
+  return res.json({ ok: true, recipientName: claims.fullName, amount: breakdown.walletAmount, serviceFee: breakdown.serviceFee, totalCharged: breakdown.totalStkAmount, note: claims.note, expiresAt: new Date(claims.exp).toISOString() });
+});
+
+app.post("/api/prowlpay/deposit-links/:token/stk-push", stkLimiter, async (req, res) => {
+  const claims = verifyDepositLinkToken(req.params.token);
+  if (!claims) return res.status(404).json({ ok: false, error: "This payment link is invalid or has expired." });
+  try {
+    const phone = normalizeKenyanPhone(req.body?.phone);
+    if (!phone) return res.status(400).json({ ok: false, error: "Enter a valid Kenyan M-Pesa number." });
+    const owner = await getUserByEmail(claims.email);
+    if (!owner) return res.status(404).json({ ok: false, error: "The wallet receiving this payment could not be found." });
+    const breakdown = calculateDepositBreakdown(claims.amount);
+    const stk = await initiateStkPush({
+      phone,
+      amount: breakdown.totalStkAmount,
+      reference: `MONTE-WALLET-LINK-${claims.id}-${crypto.randomUUID().toUpperCase()}`
+    });
+    const deposit = await createDepositRecord({
+      reference: stk.providerReference,
+      user_id: owner.id,
+      user_email: owner.email,
+      phone,
+      wallet_amount: breakdown.walletAmount,
+      service_fee: breakdown.serviceFee,
+      total_charged: breakdown.totalStkAmount,
+      status: "pending",
+      note: `Payment link ${claims.id}${claims.note ? `: ${claims.note}` : ""}`,
+      method_name: "M-Pesa Payment Link",
+      credited: false
+    });
+    return res.json({ ok: true, reference: deposit.reference, amount: breakdown.walletAmount, serviceFee: breakdown.serviceFee, totalCharged: breakdown.totalStkAmount });
+  } catch (err) {
+    console.error("POST /api/prowlpay/deposit-links/:token/stk-push failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not send M-Pesa payment prompt." });
+  }
+});
+
+app.get("/api/prowlpay/deposit-links/:token/status/:reference", async (req, res) => {
+  const claims = verifyDepositLinkToken(req.params.token);
+  if (!claims) return res.status(404).json({ ok: false, error: "This payment link is invalid or has expired." });
+  try {
+    const reference = String(req.params.reference || "").trim();
+    const deposit = await getDepositByReference(reference);
+    const linkNotePrefix = `Payment link ${claims.id}`;
+    if (!deposit || normalizeEmail(deposit.user_email) !== claims.email ||
+        !(deposit.note === linkNotePrefix || String(deposit.note || "").startsWith(`${linkNotePrefix}: `))) {
+      return res.status(404).json({ ok: false, error: "Payment request not found." });
+    }
+    if (deposit.status === "completed" && deposit.credited) return res.json({ ok: true, status: "completed", mpesaReceipt: deposit.mpesa_receipt || reference });
+    if (deposit.status === "failed") return res.json({ ok: true, status: "failed", reason: deposit.failure_reason || "M-Pesa payment failed." });
+    const live = await getStkPushStatus(reference);
+    const liveStatus = String(live.status || "PENDING").toUpperCase();
+    if (["PAID", "COMPLETED", "SUCCESS"].includes(liveStatus)) {
+      const result = await finalizeDepositCredit(deposit, { mpesaReceipt: live.mpesaReceipt || "" });
+      return res.json({ ok: true, status: "completed", mpesaReceipt: result.deposit.mpesa_receipt || reference });
+    }
+    if (["FAILED", "CANCELLED"].includes(liveStatus)) {
+      const reason = live.reason || (liveStatus === "CANCELLED" ? "Payment was cancelled." : "M-Pesa payment failed.");
+      await updateDepositRecord(reference, { status: "failed", failure_reason: reason });
+      return res.json({ ok: true, status: "failed", reason });
+    }
+    return res.json({ ok: true, status: "pending" });
+  } catch (err) {
+    console.error("GET /api/prowlpay/deposit-links status failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not check payment status." });
+  }
+});
+
 app.get("/api/prowlpay/withdraw-fee", requireWalletAuth, async (req, res) => {
   try {
     const email = normalizeEmail(req.walletAuth.email);
@@ -1501,3 +1636,4 @@ app.listen(PORT, "0.0.0.0", () => {
     })`
   );
 });
+

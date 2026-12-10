@@ -452,9 +452,9 @@
                   <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
                   <span>Withdraw</span>
                 </button>
-                <button class="quick-action" type="button" data-open-dialog="receive">
+                <button class="quick-action" type="button" data-open-dialog="request-deposit">
                   <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
-                  <span>Receive</span>
+                  <span>Request</span>
                 </button>
                 <button class="quick-action" type="button" data-view="bills">
                   <span class="quick-icon"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
@@ -1028,6 +1028,46 @@
   <!-- =========================================================
        6. RECEIVE DIALOG
        ========================================================= -->
+  <dialog class="dialog" id="payment-link-dialog" aria-labelledby="payment-link-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+    <h2 id="payment-link-title">Request an M-Pesa deposit</h2>
+    <p class="dialog-subtitle">Create a shareable link. Someone can pay by M-Pesa and the deposit will be credited to your wallet after confirmation.</p>
+
+    <form id="payment-link-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Wallet credit amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="payment-link-amount" min="10" step="1" placeholder="10" required />
+        </span>
+      </label>
+      <label class="field">
+        <span>Note <small>(optional)</small></span>
+        <input type="text" id="payment-link-note" maxlength="80" placeholder="e.g. Lunch contribution" />
+      </label>
+      <p class="form-hint" id="payment-link-fee" aria-live="polite">The M-Pesa service fee is added to the amount.</p>
+      <p class="form-error" id="payment-link-error" role="alert" hidden></p>
+      <div class="dialog-actions" id="payment-link-create-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="payment-link-submit">Create payment link</button>
+      </div>
+      <div id="payment-link-result" hidden>
+        <label class="field">
+          <span>Share this payment link</span>
+          <input type="url" id="payment-link-url" readonly />
+        </label>
+        <p class="form-hint">Link expires in 30 days. Your recipient enters their M-Pesa number and approves the prompt.</p>
+        <div class="dialog-actions">
+          <button class="btn btn-outline" type="button" id="payment-link-copy">Copy link</button>
+          <button class="btn btn-primary" type="button" id="payment-link-share">Share</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="dialog" id="receive-dialog" aria-labelledby="receive-title">
     <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
       <svg class="icon"><use href="#icon-close"></use></svg>
@@ -1346,3 +1386,4 @@
   <script src="app.js" defer></script>
 </body>
 </html>
+

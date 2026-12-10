@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 const DEFAULT_PROWLPAY_BASE_URL = "https://api.prowlpay.co.ke/v1";
 const DEFAULT_DEPOSIT_FEE_RATE = 0.025;
-export const MIN_MPESA_DEPOSIT_KES = 50;
+export const MIN_MPESA_DEPOSIT_KES = 10;
 export const MIN_MPESA_WITHDRAWAL_KES = 10;
 
 function cleanEnv(value) {

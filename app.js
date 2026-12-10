@@ -119,7 +119,7 @@
     forgotPinSession: null,
     prowlpay: {
       feeRate: 0.025,
-      minDepositKes: 50,
+      minDepositKes: 10,
       loaded: false
     },
     theme: "light",
@@ -1814,7 +1814,7 @@
     const card = $("#mpesa-fee-breakdown");
     const submit = $("#deposit-submit");
     const hint = $("#deposit-balance-hint");
-    const minKes = state.prowlpay.minDepositKes || 50;
+    const minKes = state.prowlpay.minDepositKes || 10;
 
     if (card) card.hidden = !isMpesa;
     if (!isMpesa) {
@@ -3021,7 +3021,7 @@
     status.hidden = false;
 
     if (method.type === "mpesa") {
-      const minKes = state.prowlpay.minDepositKes || 50;
+      const minKes = state.prowlpay.minDepositKes || 10;
       if (amount < minKes) {
         resetDepositUi();
         setFormError("deposit-error", `Minimum M-Pesa deposit is KES ${minKes}.`);

@@ -96,7 +96,7 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
     ...(callbackUrl ? { callback_url: String(callbackUrl) } : {})
   };
 
-  const res = await fetch(`${baseUrl}/wallet/b2c/topup`, {
+  const res = await fetch(`${baseUrl}/stk-push`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -119,6 +119,7 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
   const providerReference = String(
     data?.provider_reference ||
       json.provider_reference ||
+    data?.CheckoutRequestID ||
       data?.checkout_request_id ||
       data?.reference ||
       data?.id ||
@@ -150,7 +151,7 @@ export async function getStkPushStatus(providerReference) {
   }
 
   const res = await fetch(
-    `${baseUrl}/wallet/b2c/topup/status/${encodeURIComponent(String(providerReference))}`,
+    `${baseUrl}/stk-push/${encodeURIComponent(String(providerReference))}/status`,
     {
       method: "GET",
       headers: {

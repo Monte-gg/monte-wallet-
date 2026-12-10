@@ -925,7 +925,7 @@
     </button>
     <span class="dialog-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
     <h2 id="deposit-title">Add money</h2>
-    <p class="dialog-subtitle">Choose a connected method. We will simulate a push payment request.</p>
+    <p class="dialog-subtitle" id="deposit-subtitle">Choose a connected payment method to fund your Monte Wallet.</p>
 
     <form id="deposit-form" class="stack-form" novalidate>
       <fieldset class="field-group">
@@ -946,15 +946,20 @@
         <input type="text" id="deposit-note" maxlength="80" placeholder="e.g. Weekly top-up" />
       </label>
 
+      <div class="paypal-checkout-wrap" id="paypal-checkout-wrap" hidden>
+        <p class="paypal-usd-preview" id="paypal-usd-preview">Enter an amount in KES to pay securely with PayPal (USD).</p>
+        <div id="paypal-button-container"></div>
+      </div>
+
       <div class="pay-status" id="deposit-status" hidden>
         <span class="spinner"></span>
         <div>
-          <strong>Push request sent</strong>
-          <p id="deposit-status-text">Approve the prompt on your phone. This demo completes automatically.</p>
+          <strong id="deposit-status-title">Processing payment</strong>
+          <p id="deposit-status-text">Waiting for payment confirmation...</p>
         </div>
       </div>
 
-      <p class="form-hint" id="deposit-balance-hint">Funds are added instantly after the simulated prompt.</p>
+      <p class="form-hint" id="deposit-balance-hint">Funds are credited immediately after payment confirmation.</p>
       <p class="form-error" id="deposit-error" role="alert" hidden></p>
 
       <div class="dialog-actions">

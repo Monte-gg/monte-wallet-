@@ -26,6 +26,12 @@ import {
   sendVerificationCodeEmail,
   sendWelcomeEmail
 } from "./mailer.js";
+import {
+  capturePayPalOrder,
+  createPayPalOrder,
+  getPayPalPublicConfig,
+  isPayPalConfigured
+} from "./paypal.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -171,6 +177,7 @@ app.get("/health", (_req, res) => {
     service: "monte-wallet-api",
     database: getStorageMode(),
     email: isBrevoConfigured() ? "brevo" : "unconfigured",
+    paypal: isPayPalConfigured() ? "configured" : "unconfigured",
     prowlpay: isProwlpayConfigured() ? "configured" : "simulated",
     timestamp: new Date().toISOString()
   });
@@ -623,6 +630,196 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
   } catch (err) {
     console.error("PUT /api/wallet/sync failed:", err);
     return res.status(500).json({ ok: false, error: "Failed to sync wallet." });
+  }
+});
+
+/* ---------- Live PayPal Checkout Deposits ---------- */
+
+const pendingPayPalOrders = new Map();
+const inFlightPayPalCaptures = new Set();
+
+app.get("/api/paypal/config", (_req, res) => {
+  if (!isPayPalConfigured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "PayPal is not configured on the server yet."
+    });
+  }
+  const config = getPayPalPublicConfig();
+  return res.json({
+    ok: true,
+    clientId: config.clientId,
+    currency: config.currency,
+    kesPerUsd: config.kesPerUsd
+  });
+});
+
+app.post("/api/paypal/create-order", requireWalletAuth, stkLimiter, async (req, res) => {
+  try {
+    if (!isPayPalConfigured()) {
+      return res.status(503).json({
+        ok: false,
+        error: "PayPal is not configured on the server yet."
+      });
+    }
+
+    const amountKes = Number(req.body?.amount);
+    if (!Number.isFinite(amountKes) || amountKes < 1) {
+      return res.status(400).json({ ok: false, error: "Deposit amount must be at least KES 1." });
+    }
+
+    const email = normalizeEmail(req.walletAuth.email);
+    const note = String(req.body?.note || "").trim().slice(0, 120);
+    const methodName = String(req.body?.methodName || "PayPal").trim().slice(0, 60);
+
+    const order = await createPayPalOrder({
+      amountKes,
+      note: note || `Monte Wallet deposit (${email})`,
+      customId: `${req.walletAuth.id || email}:${Math.round(amountKes * 100)}`
+    });
+
+    pendingPayPalOrders.set(order.orderId, {
+      email,
+      amountKes: order.amountKes,
+      amountUsd: order.amountUsd,
+      rate: order.rate,
+      note,
+      methodName,
+      createdAt: Date.now()
+    });
+
+    // Prune stale pending orders older than 2 hours
+    if (pendingPayPalOrders.size > 500) {
+      const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+      for (const [id, meta] of pendingPayPalOrders.entries()) {
+        if (meta.createdAt < cutoff) pendingPayPalOrders.delete(id);
+      }
+    }
+
+    return res.json({
+      ok: true,
+      orderId: order.orderId,
+      amountKes: order.amountKes,
+      amountUsd: order.amountUsd,
+      rate: order.rate
+    });
+  } catch (err) {
+    console.error("POST /api/paypal/create-order failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not create PayPal order."
+    });
+  }
+});
+
+app.post("/api/paypal/capture-order", requireWalletAuth, async (req, res) => {
+  const orderId = String(req.body?.orderId || req.body?.orderID || "").trim();
+  if (!orderId) {
+    return res.status(400).json({ ok: false, error: "PayPal orderId is required." });
+  }
+
+  if (inFlightPayPalCaptures.has(orderId)) {
+    return res.status(409).json({
+      ok: false,
+      error: "This PayPal order is already being processed. Please wait."
+    });
+  }
+
+  inFlightPayPalCaptures.add(orderId);
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const wallet = defaultWallet(user.wallet);
+    // Duplicate-capture protection against persisted Supabase / store receipts
+    const alreadyCredited = wallet.transactions.find(
+      (tx) => tx?.paypalOrderId === orderId || tx?.reference === orderId
+    );
+    if (alreadyCredited) {
+      return res.json({
+        ok: true,
+        alreadyCaptured: true,
+        user,
+        transaction: alreadyCredited,
+        captureId: alreadyCredited.paypalCaptureId || alreadyCredited.reference
+      });
+    }
+
+    const capture = await capturePayPalOrder(orderId);
+    if (capture.status !== "COMPLETED") {
+      return res.status(400).json({
+        ok: false,
+        error: `PayPal payment was not completed (status: ${capture.status || "UNKNOWN"}).`
+      });
+    }
+
+    // Double-check duplicate by captureId as well
+    if (capture.captureId) {
+      const dupByCapture = wallet.transactions.find(
+        (tx) => tx?.paypalCaptureId === capture.captureId || tx?.reference === capture.captureId
+      );
+      if (dupByCapture) {
+        return res.json({
+          ok: true,
+          alreadyCaptured: true,
+          user,
+          transaction: dupByCapture,
+          captureId: capture.captureId
+        });
+      }
+    }
+
+    const pending = pendingPayPalOrders.get(orderId);
+    const { kesPerUsd } = getPayPalPublicConfig();
+    const creditKes = pending?.email === email && Number.isFinite(pending.amountKes)
+      ? Math.round((pending.amountKes + Number.EPSILON) * 100) / 100
+      : Math.round(((capture.amountUsd * kesPerUsd) + Number.EPSILON) * 100) / 100;
+
+    const noteText =
+      String(pending?.note || req.body?.note || "").trim() ||
+      `PayPal payment ($${capture.amountUsd.toFixed(2)} USD${capture.payerEmail ? ` · ${capture.payerEmail}` : ""})`;
+
+    const transaction = {
+      id: `tx_${crypto.randomUUID()}`,
+      reference: capture.captureId || orderId,
+      paypalOrderId: orderId,
+      paypalCaptureId: capture.captureId || "",
+      type: "deposit",
+      direction: "in",
+      title: "Deposit from PayPal",
+      amount: creditKes,
+      method: pending?.methodName || String(req.body?.methodName || "PayPal").trim(),
+      category: "Deposit",
+      note: noteText,
+      status: "Completed",
+      date: new Date().toISOString()
+    };
+
+    wallet.balance = Math.round(((Number(wallet.balance || 0) + creditKes) + Number.EPSILON) * 100) / 100;
+    wallet.transactions = [transaction, ...wallet.transactions].slice(0, 120);
+
+    const saved = await saveUser({ ...user, wallet });
+    pendingPayPalOrders.delete(orderId);
+
+    return res.json({
+      ok: true,
+      user: saved,
+      transaction,
+      captureId: capture.captureId || orderId,
+      amountKes: creditKes,
+      amountUsd: capture.amountUsd
+    });
+  } catch (err) {
+    console.error("POST /api/paypal/capture-order failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not capture PayPal payment."
+    });
+  } finally {
+    inFlightPayPalCaptures.delete(orderId);
   }
 });
 

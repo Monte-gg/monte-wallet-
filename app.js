@@ -122,6 +122,11 @@
     pendingSignup: null,
     resendCooldownTimer: null,
     forgotPinSession: null,
+    paypal: {
+      config: null,
+      sdkPromise: null,
+      rendered: false
+    },
     theme: "light",
     backend: {
       url: API_BASE_URL,
@@ -1664,7 +1669,267 @@
     $("#deposit-submit").disabled = false;
     $("#deposit-submit").textContent = "Send push request";
     prepareMethodPicker("deposit-methods", methods);
-    $("#deposit-balance-hint").textContent = "Funds are added instantly after the simulated prompt.";
+    syncDepositMethodUI();
+  }
+
+  function getSelectedDepositMethod() {
+    const methodId = $("input[name='deposit-methods-choice']:checked")?.value;
+    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
+  }
+
+  function updatePayPalUsdPreview() {
+    const preview = $("#paypal-usd-preview");
+    if (!preview) return;
+    const kesPerUsd = state.paypal.config?.kesPerUsd || 130;
+    const raw = Number($("#deposit-amount")?.value);
+    if (!Number.isFinite(raw) || raw < 1) {
+      preview.textContent = `Enter an amount in KES to pay securely with PayPal (1 USD ≈ KES ${kesPerUsd}).`;
+      return;
+    }
+    const usd = Math.max(0.01, Math.round(((raw / kesPerUsd) + Number.EPSILON) * 100) / 100);
+    preview.textContent = `PayPal checkout total: $${usd.toFixed(2)} USD (KES ${raw.toLocaleString("en-KE")} at 1 USD ≈ KES ${kesPerUsd}).`;
+  }
+
+  async function ensureBackendAuthToken() {
+    if (getAuthToken()) return true;
+    if (!state.user || state.isGuest) return false;
+
+    const loginRes = await apiFetch("/api/wallet/login", {
+      method: "POST",
+      body: { email: state.user.email, identifier: state.user.email, pinHash: state.user.pinHash },
+      timeoutMs: 12_000
+    });
+    if (loginRes.ok && loginRes.data?.token) {
+      saveAuthToken(loginRes.data.token);
+      return true;
+    }
+
+    if (loginRes.status === 404) {
+      const signupRes = await apiFetch("/api/wallet/signup", {
+        method: "POST",
+        body: {
+          fullName: state.user.fullName,
+          email: state.user.email,
+          phone: state.user.phone || "",
+          country: state.user.country || "Kenya",
+          authProvider: state.user.authProvider || "email",
+          pinHash: state.user.pinHash,
+          wallet: state.user.wallet
+        },
+        timeoutMs: 12_000
+      });
+      if (signupRes.ok && signupRes.data?.token) {
+        saveAuthToken(signupRes.data.token);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function loadPayPalSdk() {
+    if (!state.paypal.config) {
+      const configRes = await apiFetch("/api/paypal/config", { timeoutMs: 15_000 });
+      if (!configRes.ok || !configRes.data?.clientId) {
+        throw new Error(configRes.data?.error || "PayPal checkout is currently unavailable.");
+      }
+      state.paypal.config = configRes.data;
+      updatePayPalUsdPreview();
+    }
+
+    if (window.paypal?.Buttons) {
+      return { paypal: window.paypal, config: state.paypal.config };
+    }
+
+    if (!state.paypal.sdkPromise) {
+      const { clientId } = state.paypal.config;
+      state.paypal.sdkPromise = new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[data-monte-paypal-sdk="true"]');
+        if (existing) existing.remove();
+        const script = document.createElement("script");
+        script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
+          clientId
+        )}&currency=USD&intent=capture`;
+        script.async = true;
+        script.dataset.montePaypalSdk = "true";
+        script.onload = () => {
+          if (window.paypal?.Buttons) {
+            resolve(window.paypal);
+          } else {
+            state.paypal.sdkPromise = null;
+            reject(new Error("PayPal SDK loaded but Buttons API is unavailable."));
+          }
+        };
+        script.onerror = () => {
+          state.paypal.sdkPromise = null;
+          reject(new Error("Failed to load PayPal SDK. Check your internet connection."));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    const paypal = await state.paypal.sdkPromise;
+    return { paypal, config: state.paypal.config };
+  }
+
+  async function mountPayPalButtons() {
+    const container = $("#paypal-button-container");
+    if (!container) return;
+
+    container.innerHTML = `<p class="form-hint">Loading live PayPal Checkout...</p>`;
+    clearFormError("deposit-error");
+
+    try {
+      const { paypal } = await loadPayPalSdk();
+      // Abort if user switched away from PayPal while SDK was loading
+      if (getSelectedDepositMethod()?.type !== "paypal") return;
+
+      container.innerHTML = "";
+      await paypal
+        .Buttons({
+          style: {
+            layout: "vertical",
+            shape: "rect",
+            label: "paypal",
+            height: 44
+          },
+          onClick(_data, actions) {
+            clearFormError("deposit-error");
+            const amountResult = amountFrom($("#deposit-amount"));
+            if (amountResult.error) {
+              setFormError("deposit-error", amountResult.error);
+              return actions.reject();
+            }
+            return actions.resolve();
+          },
+          async createOrder() {
+            clearFormError("deposit-error");
+            const method = getSelectedDepositMethod();
+            const amountResult = amountFrom($("#deposit-amount"));
+            if (amountResult.error) {
+              setFormError("deposit-error", amountResult.error);
+              throw new Error(amountResult.error);
+            }
+
+            const hasAuth = await ensureBackendAuthToken();
+            if (!hasAuth) {
+              const msg = "Please log out and log back in to authenticate live PayPal deposits.";
+              setFormError("deposit-error", msg);
+              throw new Error(msg);
+            }
+
+            const res = await apiFetch("/api/paypal/create-order", {
+              method: "POST",
+              body: {
+                amount: amountResult.value,
+                note: $("#deposit-note").value.trim(),
+                methodName: method?.name || "PayPal"
+              },
+              timeoutMs: 20_000
+            });
+
+            if (!res.ok || !res.data?.orderId) {
+              const msg = res.data?.error || "Could not start PayPal checkout. Please try again.";
+              setFormError("deposit-error", msg);
+              throw new Error(msg);
+            }
+            return res.data.orderId;
+          },
+          async onApprove(data) {
+            clearFormError("deposit-error");
+            const statusEl = $("#deposit-status");
+            const statusTitle = $("#deposit-status-title");
+            const statusText = $("#deposit-status-text");
+            if (statusEl) statusEl.hidden = false;
+            if (statusTitle) statusTitle.textContent = "Completing PayPal payment";
+            if (statusText) {
+              statusText.textContent = "Capturing payment and crediting your Monte Wallet balance...";
+            }
+
+            try {
+              const method = getSelectedDepositMethod();
+              const res = await apiFetch("/api/paypal/capture-order", {
+                method: "POST",
+                body: {
+                  orderId: data.orderID,
+                  note: $("#deposit-note").value.trim(),
+                  methodName: method?.name || "PayPal"
+                },
+                timeoutMs: 25_000
+              });
+
+              if (!res.ok || !res.data?.ok) {
+                setFormError(
+                  "deposit-error",
+                  res.data?.error || "PayPal capture failed. Your balance was not modified."
+                );
+                return;
+              }
+
+              if (res.data.user) {
+                state.user = res.data.user;
+                const users = loadUsers();
+                users[state.user.email.trim().toLowerCase()] = state.user;
+                writeUsers(users);
+              }
+
+              $("#deposit-dialog").close();
+              renderAll();
+              const tx = res.data.transaction;
+              const ref = tx?.reference || res.data.captureId || data.orderID;
+              showToast(
+                "PayPal deposit complete",
+                `${formatMoney(tx?.amount || res.data.amountKes || 0)} credited to your wallet. Ref ${ref}.`,
+                "success"
+              );
+            } finally {
+              if (statusEl) statusEl.hidden = true;
+            }
+          },
+          onCancel() {
+            const statusEl = $("#deposit-status");
+            if (statusEl) statusEl.hidden = true;
+            setFormError("deposit-error", "PayPal checkout was cancelled. No money was charged.");
+          },
+          onError(err) {
+            console.error("PayPal Buttons error:", err);
+            const statusEl = $("#deposit-status");
+            if (statusEl) statusEl.hidden = true;
+            if (!$("#deposit-error").textContent) {
+              setFormError("deposit-error", "PayPal checkout failed. Please try again.");
+            }
+          }
+        })
+        .render("#paypal-button-container");
+      state.paypal.rendered = true;
+    } catch (error) {
+      container.innerHTML = "";
+      setFormError(
+        "deposit-error",
+        error?.message || "Could not load PayPal Checkout right now."
+      );
+    }
+  }
+
+  function syncDepositMethodUI() {
+    const method = getSelectedDepositMethod();
+    const isPayPal = method?.type === "paypal";
+    const paypalWrap = $("#paypal-checkout-wrap");
+    const submitBtn = $("#deposit-submit");
+    const hint = $("#deposit-balance-hint");
+
+    clearFormError("deposit-error");
+    if (paypalWrap) paypalWrap.hidden = !isPayPal;
+    if (submitBtn) submitBtn.hidden = isPayPal;
+
+    if (isPayPal) {
+      if (hint) {
+        hint.textContent = "Live PayPal checkout (billed in USD). Your KES wallet balance and PDF receipt update immediately on capture.";
+      }
+      updatePayPalUsdPreview();
+      mountPayPalButtons();
+    } else if (hint) {
+      hint.textContent = "Funds are credited immediately after payment confirmation.";
+    }
   }
 
   function requestWithdraw() {
@@ -1794,6 +2059,8 @@
     methodForm.addEventListener("submit", handleMethodSubmit);
 
     $("#method-type").addEventListener("change", updateMethodFieldHelp);
+    $("#deposit-methods")?.addEventListener("change", syncDepositMethodUI);
+    $("#deposit-amount")?.addEventListener("input", updatePayPalUsdPreview);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
 
@@ -2715,6 +2982,10 @@
     const method = state.user.wallet.methods.find((item) => item.id === methodId);
     if (!method) {
       setFormError("deposit-error", "Choose a payment method first.");
+      return;
+    }
+    if (method.type === "paypal") {
+      setFormError("deposit-error", "Use the PayPal button above to complete your live PayPal deposit.");
       return;
     }
 

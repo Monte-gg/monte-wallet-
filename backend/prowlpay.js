@@ -93,7 +93,7 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
 
   const txReference =
     String(reference || "").trim() ||
-    `MW-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    `MONTE-WALLET-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
   const body = {
     phone: String(phone),
     amount: roundedAmount,

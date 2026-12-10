@@ -29,7 +29,9 @@ import {
 import {
   capturePayPalOrder,
   createPayPalOrder,
+  getPayPalAccessToken,
   getPayPalPublicConfig,
+  getPayPalStartupSummary,
   isPayPalConfigured
 } from "./paypal.js";
 
@@ -876,9 +878,22 @@ app.get("/api/wallet/deposit/status/:reference", async (req, res) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
+  const pp = getPayPalStartupSummary();
   console.log(
-    `[monte-wallet-api] listening on http://0.0.0.0:${PORT} (storage: ${getStorageMode()}, prowlpay: ${
-      isProwlpayConfigured() ? "enabled" : "simulated"
-    })`
+    `[monte-wallet-api] listening on http://0.0.0.0:${PORT} (storage: ${getStorageMode()}, paypal: ${
+      pp.configured ? "configured" : "unconfigured"
+    }, prowlpay: ${isProwlpayConfigured() ? "enabled" : "simulated"})`
   );
+  console.log(
+    `[paypal] startup config -> PAYPAL_BASE_URL=${pp.baseUrl}, PAYPAL_CLIENT_ID=${pp.clientIdPrefix}... (len=${pp.clientIdLength}), secretLen=${pp.secretLength}`
+  );
+  if (pp.configured) {
+    getPayPalAccessToken()
+      .then(() => console.log(`[paypal] OAuth token check PASSED against ${pp.baseUrl}`))
+      .catch((err) =>
+        console.error(
+          `[paypal] OAuth token check FAILED against ${pp.baseUrl}: ${err.message}`
+        )
+      );
+  }
 });

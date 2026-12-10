@@ -8,9 +8,21 @@ let cachedToken = {
 
 function cleanEnv(value) {
   return String(value || "")
+    .replace(/[\r\n]/g, "")
     .trim()
     .replace(/^["']+|["']+$/g, "")
     .trim();
+}
+
+export function getPayPalStartupSummary() {
+  const { clientId, clientSecret, baseUrl } = getPayPalCredentials();
+  return {
+    configured: Boolean(clientId && clientSecret),
+    baseUrl,
+    clientIdPrefix: clientId ? clientId.slice(0, 8) : "(unset)",
+    clientIdLength: clientId.length,
+    secretLength: clientSecret.length
+  };
 }
 
 function getPayPalCredentials() {

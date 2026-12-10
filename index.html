@@ -945,6 +945,22 @@
         <input type="text" id="deposit-note" maxlength="80" placeholder="e.g. Weekly top-up" />
       </label>
 
+      <div class="mpesa-fee-card" id="mpesa-fee-breakdown" hidden>
+        <div class="mpesa-fee-row">
+          <span>Wallet Credit</span>
+          <strong id="mpesa-credit-val">KES 0.00</strong>
+        </div>
+        <div class="mpesa-fee-row">
+          <span>Service Fee</span>
+          <strong id="mpesa-fee-val">KES 0.00</strong>
+        </div>
+        <div class="mpesa-fee-row is-total">
+          <span>Total M-Pesa Prompt</span>
+          <strong id="mpesa-total-val">KES 0.00</strong>
+        </div>
+        <p class="mpesa-fee-note" id="mpesa-fee-note">Minimum M-Pesa deposit is KES 50. You receive the full Wallet Credit.</p>
+      </div>
+
       <div class="pay-status" id="deposit-status" hidden>
         <span class="spinner"></span>
         <div>

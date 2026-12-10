@@ -1,11 +1,64 @@
-const PROWLPAY_B2C_TOPUP_URL = "https://api.prowlpay.co.ke/v1/wallet/b2c/topup";
+const DEFAULT_PROWLPAY_BASE_URL = "https://api.prowlpay.co.ke/v1";
+const DEFAULT_DEPOSIT_FEE_RATE = 0.025;
+export const MIN_MPESA_DEPOSIT_KES = 50;
 
-function getApiKey() {
-  return (process.env.PROWLPAY_API_KEY || "").trim();
+function cleanEnv(value) {
+  return String(value || "")
+    .replace(/[\r\n]/g, "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+}
+
+function getProwlpayConfig() {
+  const apiKey = cleanEnv(process.env.PROWLPAY_API_KEY);
+  const baseUrl = (cleanEnv(process.env.PROWLPAY_BASE_URL) || DEFAULT_PROWLPAY_BASE_URL).replace(
+    /\/+$/,
+    ""
+  );
+  const rawRate = Number(process.env.DEPOSIT_FEE_RATE);
+  const feeRate =
+    Number.isFinite(rawRate) && rawRate >= 0 && rawRate < 0.5
+      ? rawRate
+      : DEFAULT_DEPOSIT_FEE_RATE;
+  return { apiKey, baseUrl, feeRate };
 }
 
 export function isProwlpayConfigured() {
-  return Boolean(getApiKey());
+  return Boolean(getProwlpayConfig().apiKey);
+}
+
+export function getPublicProwlpayConfig() {
+  const { apiKey, feeRate } = getProwlpayConfig();
+  return {
+    configured: Boolean(apiKey),
+    feeRate,
+    minDepositKes: MIN_MPESA_DEPOSIT_KES
+  };
+}
+
+/**
+ * Pass-through gross-up fee formula so the merchant never loses money on gateway fees:
+ *   totalStkAmount = Math.ceil(walletAmount / (1 - feeRate))
+ *   serviceFee     = totalStkAmount - walletAmount
+ */
+export function calculateDepositBreakdown(rawWalletAmount) {
+  const { feeRate } = getProwlpayConfig();
+  const walletAmount = Math.round((Number(rawWalletAmount) + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(walletAmount) || walletAmount < MIN_MPESA_DEPOSIT_KES) {
+    const err = new Error(`Minimum M-Pesa deposit is KES ${MIN_MPESA_DEPOSIT_KES}.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const totalStkAmount = Math.ceil(walletAmount / (1 - feeRate));
+  const serviceFee = Math.round((totalStkAmount - walletAmount + Number.EPSILON) * 100) / 100;
+  return {
+    walletAmount,
+    serviceFee,
+    totalStkAmount,
+    feeRate
+  };
 }
 
 /**
@@ -21,31 +74,37 @@ export function normalizeKenyanPhone(rawPhone = "") {
   return null;
 }
 
-export async function initiateStkPush({ phone, amount }) {
-  const apiKey = getApiKey();
+export async function initiateStkPush({ phone, amount, reference = "", callbackUrl = "" }) {
+  const { apiKey, baseUrl } = getProwlpayConfig();
   if (!apiKey) {
     const err = new Error("ProwlPay is not configured on this server (missing PROWLPAY_API_KEY).");
     err.statusCode = 503;
     throw err;
   }
 
-  const roundedAmount = Math.round(Number(amount));
+  const roundedAmount = Math.ceil(Number(amount));
   if (!Number.isFinite(roundedAmount) || roundedAmount < 1) {
-    const err = new Error("Deposit amount must be at least KES 1.");
+    const err = new Error("STK Push amount must be at least KES 1.");
     err.statusCode = 400;
     throw err;
   }
 
-  const res = await fetch(PROWLPAY_B2C_TOPUP_URL, {
+  const body = {
+    phone: String(phone),
+    amount: roundedAmount,
+    ...(reference ? { reference: String(reference) } : {}),
+    ...(callbackUrl ? { callback_url: String(callbackUrl) } : {})
+  };
+
+  const res = await fetch(`${baseUrl}/wallet/b2c/topup`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      Accept: "application/json"
     },
-    body: JSON.stringify({
-      phone: String(phone),
-      amount: roundedAmount
-    })
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000)
   });
 
   const rawText = await res.text().catch(() => "");
@@ -60,6 +119,7 @@ export async function initiateStkPush({ phone, amount }) {
   const providerReference = String(
     data?.provider_reference ||
       json.provider_reference ||
+      data?.checkout_request_id ||
       data?.reference ||
       data?.id ||
       json.id ||
@@ -82,7 +142,7 @@ export async function initiateStkPush({ phone, amount }) {
 }
 
 export async function getStkPushStatus(providerReference) {
-  const apiKey = getApiKey();
+  const { apiKey, baseUrl } = getProwlpayConfig();
   if (!apiKey) {
     const err = new Error("PROWLPAY_API_KEY is not configured on this server.");
     err.statusCode = 503;
@@ -90,13 +150,15 @@ export async function getStkPushStatus(providerReference) {
   }
 
   const res = await fetch(
-    `${PROWLPAY_B2C_TOPUP_URL}/status/${encodeURIComponent(String(providerReference))}`,
+    `${baseUrl}/wallet/b2c/topup/status/${encodeURIComponent(String(providerReference))}`,
     {
       method: "GET",
       headers: {
         Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      }
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      signal: AbortSignal.timeout(15_000)
     }
   );
 

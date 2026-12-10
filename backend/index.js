@@ -6,14 +6,19 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import {
+  createDepositRecord,
   deleteUserByEmail,
+  getDepositByReference,
   getStorageMode,
   getUserByEmail,
   getUserByIdentifier,
   normalizePhoneDigits,
-  saveUser
+  saveUser,
+  updateDepositRecord
 } from "./store.js";
 import {
+  calculateDepositBreakdown,
+  getPublicProwlpayConfig,
   getStkPushStatus,
   initiateStkPush,
   isProwlpayConfigured,
@@ -626,7 +631,323 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
   }
 });
 
-/* ---------- M-Pesa STK Push Deposits (ProwlPay) ---------- */
+/* ---------- Live ProwlPay M-Pesa STK Push Deposits (Pass-through Fee) ---------- */
+
+const inFlightDepositCredits = new Set();
+
+async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
+  const ref = String(deposit?.reference || "").trim();
+  if (!ref) return { user: null, transaction: null, deposit };
+
+  // Prevent concurrent double-crediting between webhook callback and status polling
+  if (inFlightDepositCredits.has(ref)) {
+    const freshDeposit = await getDepositByReference(ref);
+    const freshUser = await getUserByEmail(deposit.user_email);
+    const existingTx = freshUser?.wallet?.transactions?.find(
+      (tx) => tx?.prowlpayReference === ref || tx?.reference === (mpesaReceipt || ref)
+    );
+    return { user: freshUser, transaction: existingTx || null, deposit: freshDeposit || deposit };
+  }
+
+  inFlightDepositCredits.add(ref);
+  try {
+    const latestDeposit = (await getDepositByReference(ref)) || deposit;
+    const user = await getUserByEmail(latestDeposit.user_email);
+    if (!user) {
+      return { user: null, transaction: null, deposit: latestDeposit };
+    }
+
+    const wallet = defaultWallet(user.wallet);
+    const existingTx = wallet.transactions.find(
+      (tx) =>
+        tx?.prowlpayReference === ref ||
+        (mpesaReceipt && tx?.reference === mpesaReceipt) ||
+        tx?.reference === ref
+    );
+
+    if (latestDeposit.credited || existingTx) {
+      const updatedDep =
+        latestDeposit.status === "completed" && latestDeposit.credited
+          ? latestDeposit
+          : await updateDepositRecord(ref, {
+              status: "completed",
+              credited: true,
+              mpesa_receipt: mpesaReceipt || latestDeposit.mpesa_receipt || null
+            });
+      return { user, transaction: existingTx || null, deposit: updatedDep || latestDeposit };
+    }
+
+    // Credit ONLY wallet_amount (not total_charged) to user's available balance
+    const creditKes = Math.round((Number(latestDeposit.wallet_amount) + Number.EPSILON) * 100) / 100;
+    const feeKes = Math.round((Number(latestDeposit.service_fee || 0) + Number.EPSILON) * 100) / 100;
+    const chargedKes = Math.round((Number(latestDeposit.total_charged || creditKes) + Number.EPSILON) * 100) / 100;
+    const receiptRef = mpesaReceipt || ref;
+    const feeNote = `M-Pesa STK Push · Credited KES ${creditKes.toLocaleString("en-KE")} (Service fee KES ${feeKes.toLocaleString("en-KE")}, Total paid KES ${chargedKes.toLocaleString("en-KE")})`;
+
+    const transaction = {
+      id: `tx_${crypto.randomUUID()}`,
+      reference: receiptRef,
+      prowlpayReference: ref,
+      type: "deposit",
+      direction: "in",
+      title: "Deposit from M-Pesa",
+      amount: creditKes,
+      serviceFee: feeKes,
+      totalCharged: chargedKes,
+      method: latestDeposit.method_name || "M-Pesa",
+      category: "Deposit",
+      note: latestDeposit.note ? `${latestDeposit.note} · ${feeNote}` : feeNote,
+      status: "Completed",
+      date: new Date().toISOString()
+    };
+
+    wallet.balance = Math.round((Number(wallet.balance || 0) + creditKes + Number.EPSILON) * 100) / 100;
+    wallet.transactions = [transaction, ...wallet.transactions].slice(0, 120);
+
+    const savedUser = await saveUser({ ...user, wallet });
+    const updatedDeposit = await updateDepositRecord(ref, {
+      status: "completed",
+      credited: true,
+      mpesa_receipt: mpesaReceipt || null,
+      failure_reason: null
+    });
+
+    return {
+      user: savedUser,
+      transaction,
+      deposit: updatedDeposit || { ...latestDeposit, status: "completed", credited: true, mpesa_receipt: mpesaReceipt || null }
+    };
+  } finally {
+    inFlightDepositCredits.delete(ref);
+  }
+}
+
+app.get("/api/prowlpay/config", (_req, res) => {
+  return res.json({
+    ok: true,
+    ...getPublicProwlpayConfig()
+  });
+});
+
+app.post("/api/prowlpay/stk-push", requireWalletAuth, stkLimiter, async (req, res) => {
+  try {
+    const normalizedPhone = normalizeKenyanPhone(req.body?.phone);
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        ok: false,
+        error: "Enter a valid Kenyan M-Pesa number (e.g. 0712345678 or 254712345678)."
+      });
+    }
+
+    const breakdown = calculateDepositBreakdown(req.body?.amount);
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const note = String(req.body?.note || "").trim().slice(0, 120);
+    const methodName = String(req.body?.methodName || "M-Pesa").trim().slice(0, 60);
+    const callbackUrl = `${req.protocol}://${req.get("host")}/api/prowlpay/callback`;
+
+    const stk = await initiateStkPush({
+      phone: normalizedPhone,
+      amount: breakdown.totalStkAmount,
+      callbackUrl
+    });
+
+    const deposit = await createDepositRecord({
+      reference: stk.providerReference,
+      user_id: user.id,
+      user_email: email,
+      phone: normalizedPhone,
+      wallet_amount: breakdown.walletAmount,
+      service_fee: breakdown.serviceFee,
+      total_charged: breakdown.totalStkAmount,
+      status: "pending",
+      note,
+      method_name: methodName,
+      credited: false
+    });
+
+    return res.json({
+      ok: true,
+      reference: deposit.reference,
+      providerReference: deposit.reference,
+      phone: normalizedPhone,
+      walletAmount: breakdown.walletAmount,
+      serviceFee: breakdown.serviceFee,
+      totalCharged: breakdown.totalStkAmount,
+      feeRate: breakdown.feeRate,
+      status: "pending"
+    });
+  } catch (err) {
+    console.error("POST /api/prowlpay/stk-push failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Failed to initiate M-Pesa STK Push."
+    });
+  }
+});
+
+app.post("/api/prowlpay/callback", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const data = body.data || body;
+    const reference = String(
+      data?.provider_reference ||
+        body.provider_reference ||
+        data?.checkout_request_id ||
+        data?.reference ||
+        body.reference ||
+        ""
+    ).trim();
+
+    if (!reference) {
+      return res.status(200).json({ ok: true, ignored: true });
+    }
+
+    const deposit = await getDepositByReference(reference);
+    if (!deposit) {
+      return res.status(200).json({ ok: true, ignored: true });
+    }
+
+    const resultCode = data?.result_code ?? data?.ResultCode ?? body.result_code;
+    const reason = String(
+      data?.result_desc || data?.ResultDesc || data?.reason || data?.error_message || ""
+    ).trim();
+    const rawStatus = String(data?.status || body.status || data?.payment_status || "")
+      .trim()
+      .toUpperCase();
+    const mpesaReceipt = String(
+      data?.mpesa_receipt ||
+        data?.mpesa_receipt_number ||
+        data?.receipt_number ||
+        data?.MpesaReceiptNumber ||
+        body.mpesa_receipt ||
+        ""
+    ).trim();
+
+    const isSuccess =
+      rawStatus === "PAID" ||
+      rawStatus === "COMPLETED" ||
+      rawStatus === "SUCCESS" ||
+      (resultCode !== undefined && resultCode !== null && String(resultCode) === "0");
+
+    const isFailure =
+      rawStatus === "FAILED" ||
+      rawStatus === "CANCELLED" ||
+      (resultCode !== undefined &&
+        resultCode !== null &&
+        String(resultCode) !== "0" &&
+        String(resultCode) !== "");
+
+    if (isSuccess) {
+      await finalizeDepositCredit(deposit, { mpesaReceipt });
+    } else if (isFailure && !deposit.credited) {
+      await updateDepositRecord(reference, {
+        status: "failed",
+        failure_reason: reason || (rawStatus === "CANCELLED" ? "Payment cancelled by user." : "M-Pesa payment failed.")
+      });
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error("POST /api/prowlpay/callback error:", err.message);
+    return res.status(200).json({ ok: true });
+  }
+});
+
+app.get("/api/prowlpay/status/:reference", requireWalletAuth, async (req, res) => {
+  try {
+    const reference = String(req.params.reference || "").trim();
+    if (!reference) {
+      return res.status(400).json({ ok: false, error: "Reference is required." });
+    }
+
+    const deposit = await getDepositByReference(reference);
+    if (!deposit) {
+      return res.status(404).json({ ok: false, error: "Deposit record not found." });
+    }
+
+    const authEmail = normalizeEmail(req.walletAuth.email);
+    if (normalizeEmail(deposit.user_email) !== authEmail) {
+      return res.status(403).json({ ok: false, error: "Not authorized to view this deposit." });
+    }
+
+    if (deposit.status === "completed" && deposit.credited) {
+      const user = await getUserByEmail(authEmail);
+      const tx = user?.wallet?.transactions?.find(
+        (item) => item?.prowlpayReference === reference || item?.reference === (deposit.mpesa_receipt || reference)
+      );
+      return res.json({
+        ok: true,
+        status: "completed",
+        mpesaReceipt: deposit.mpesa_receipt || reference,
+        deposit,
+        user,
+        transaction: tx || null
+      });
+    }
+
+    if (deposit.status === "failed") {
+      return res.json({
+        ok: true,
+        status: "failed",
+        reason: deposit.failure_reason || "M-Pesa payment was cancelled or failed.",
+        deposit
+      });
+    }
+
+    // Still pending -> poll ProwlPay directly
+    const live = await getStkPushStatus(reference);
+    const liveStatus = String(live.status || "PENDING").toUpperCase();
+
+    if (liveStatus === "PAID" || liveStatus === "COMPLETED" || liveStatus === "SUCCESS") {
+      const result = await finalizeDepositCredit(deposit, { mpesaReceipt: live.mpesaReceipt || "" });
+      return res.json({
+        ok: true,
+        status: "completed",
+        mpesaReceipt: live.mpesaReceipt || reference,
+        deposit: result.deposit,
+        user: result.user,
+        transaction: result.transaction
+      });
+    }
+
+    if (liveStatus === "FAILED" || liveStatus === "CANCELLED") {
+      const reason =
+        live.reason ||
+        (liveStatus === "CANCELLED"
+          ? "You cancelled the M-Pesa prompt on your phone."
+          : "M-Pesa payment failed. Please try again.");
+      const updated = await updateDepositRecord(reference, {
+        status: "failed",
+        failure_reason: reason
+      });
+      return res.json({
+        ok: true,
+        status: "failed",
+        reason,
+        deposit: updated || { ...deposit, status: "failed", failure_reason: reason }
+      });
+    }
+
+    return res.json({
+      ok: true,
+      status: "pending",
+      deposit
+    });
+  } catch (err) {
+    console.error("GET /api/prowlpay/status failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Failed to check M-Pesa deposit status."
+    });
+  }
+});
+
+/* ---------- Legacy alias routes (kept for backwards compatibility) ---------- */
 
 app.post("/api/wallet/deposit/stk-push", stkLimiter, async (req, res) => {
   try {

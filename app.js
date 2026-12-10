@@ -116,6 +116,11 @@
     pendingSignup: null,
     resendCooldownTimer: null,
     forgotPinSession: null,
+    prowlpay: {
+      feeRate: 0.025,
+      minDepositKes: 50,
+      loaded: false
+    },
     theme: "light",
     backend: {
       url: API_BASE_URL,
@@ -1649,9 +1654,114 @@
     $("#deposit-status").hidden = true;
     $("#deposit-submit").disabled = false;
     $("#deposit-submit").hidden = false;
-    $("#deposit-submit").textContent = "Send push request";
     prepareMethodPicker("deposit-methods", methods);
-    $("#deposit-balance-hint").textContent = "Funds are credited immediately after payment confirmation.";
+    ensureProwlpayConfig();
+    updateMpesaFeeBreakdown();
+  }
+
+  async function ensureProwlpayConfig() {
+    if (state.prowlpay.loaded) return;
+    const res = await apiFetch("/api/prowlpay/config", { timeoutMs: 10_000 });
+    if (res.ok && res.data?.ok) {
+      if (Number.isFinite(Number(res.data.feeRate))) {
+        state.prowlpay.feeRate = Number(res.data.feeRate);
+      }
+      if (Number.isFinite(Number(res.data.minDepositKes))) {
+        state.prowlpay.minDepositKes = Number(res.data.minDepositKes);
+      }
+      state.prowlpay.loaded = true;
+      updateMpesaFeeBreakdown();
+    }
+  }
+
+  async function ensureBackendAuthToken() {
+    if (getAuthToken()) return true;
+    if (!state.user || state.isGuest) return false;
+
+    const loginRes = await apiFetch("/api/wallet/login", {
+      method: "POST",
+      body: { email: state.user.email, identifier: state.user.email, pinHash: state.user.pinHash },
+      timeoutMs: 12_000
+    });
+    if (loginRes.ok && loginRes.data?.token) {
+      saveAuthToken(loginRes.data.token);
+      return true;
+    }
+
+    if (loginRes.status === 404) {
+      const signupRes = await apiFetch("/api/wallet/signup", {
+        method: "POST",
+        body: {
+          fullName: state.user.fullName,
+          email: state.user.email,
+          phone: state.user.phone || "",
+          country: state.user.country || "Kenya",
+          authProvider: state.user.authProvider || "email",
+          pinHash: state.user.pinHash,
+          wallet: state.user.wallet
+        },
+        timeoutMs: 12_000
+      });
+      if (signupRes.ok && signupRes.data?.token) {
+        saveAuthToken(signupRes.data.token);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getSelectedDepositMethod() {
+    const methodId = $("input[name='deposit-methods-choice']:checked")?.value;
+    return state.user?.wallet?.methods?.find((item) => item.id === methodId) || null;
+  }
+
+  function computeMpesaBreakdown(amountKes) {
+    const rate = state.prowlpay.feeRate ?? 0.025;
+    const walletAmount = round2(amountKes);
+    const totalStkAmount = Math.ceil(walletAmount / (1 - rate));
+    const serviceFee = round2(totalStkAmount - walletAmount);
+    return { walletAmount, serviceFee, totalStkAmount, rate };
+  }
+
+  function updateMpesaFeeBreakdown() {
+    const method = getSelectedDepositMethod();
+    const isMpesa = method?.type === "mpesa";
+    const card = $("#mpesa-fee-breakdown");
+    const submit = $("#deposit-submit");
+    const hint = $("#deposit-balance-hint");
+    const minKes = state.prowlpay.minDepositKes || 50;
+
+    if (card) card.hidden = !isMpesa;
+    if (!isMpesa) {
+      if (submit) submit.textContent = "Send push request";
+      if (hint) hint.textContent = "Funds are credited immediately after payment confirmation.";
+      return;
+    }
+
+    const raw = Number($("#deposit-amount")?.value);
+    const creditEl = $("#mpesa-credit-val");
+    const feeEl = $("#mpesa-fee-val");
+    const totalEl = $("#mpesa-total-val");
+    const noteEl = $("#mpesa-fee-note");
+
+    if (Number.isFinite(raw) && raw >= minKes) {
+      const { walletAmount, serviceFee, totalStkAmount } = computeMpesaBreakdown(raw);
+      if (creditEl) creditEl.textContent = `KES ${walletAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (feeEl) feeEl.textContent = `KES ${serviceFee.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (totalEl) totalEl.textContent = `KES ${totalStkAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (noteEl) noteEl.textContent = `You will receive KES ${walletAmount.toLocaleString("en-KE")} in your wallet. M-Pesa will prompt for KES ${totalStkAmount.toLocaleString("en-KE")}.`;
+      if (submit) submit.textContent = `Pay KES ${totalStkAmount.toLocaleString("en-KE")} with M-Pesa`;
+    } else {
+      if (creditEl) creditEl.textContent = "KES 0.00";
+      if (feeEl) feeEl.textContent = "KES 0.00";
+      if (totalEl) totalEl.textContent = "KES 0.00";
+      if (noteEl) noteEl.textContent = `Minimum M-Pesa deposit is KES ${minKes}. Enter an amount to see your exact breakdown.`;
+      if (submit) submit.textContent = "Pay with M-Pesa";
+    }
+
+    if (hint) {
+      hint.textContent = "Live M-Pesa STK Push via ProwlPay. Your balance & PDF receipt update as soon as you approve.";
+    }
   }
 
   function requestWithdraw() {
@@ -1781,6 +1891,8 @@
     methodForm.addEventListener("submit", handleMethodSubmit);
 
     $("#method-type").addEventListener("change", updateMethodFieldHelp);
+    $("#deposit-methods")?.addEventListener("change", updateMpesaFeeBreakdown);
+    $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
     $("#add-method-btn").addEventListener("click", openMethodDialog);
     $("#top-receive-btn").addEventListener("click", openReceiveDialog);
 
@@ -2753,80 +2865,119 @@
     status.hidden = false;
 
     if (method.type === "mpesa") {
-      $("#deposit-status-text").textContent =
-        `Sending M-Pesa push request to ${method.detail} via backend...`;
+      const minKes = state.prowlpay.minDepositKes || 50;
+      if (amount < minKes) {
+        resetDepositUi();
+        setFormError("deposit-error", `Minimum M-Pesa deposit is KES ${minKes}.`);
+        return;
+      }
 
-      const stkRes = await apiFetch("/api/wallet/deposit/stk-push", {
+      const statusTitle = $("#deposit-status-title");
+      const statusText = $("#deposit-status-text");
+      if (statusTitle) statusTitle.textContent = "Sending M-Pesa STK Push";
+      if (statusText) {
+        statusText.textContent = `Connecting to M-Pesa for ${method.detail}...`;
+      }
+
+      const hasAuth = await ensureBackendAuthToken();
+      if (!hasAuth) {
+        resetDepositUi();
+        setFormError("deposit-error", "Please log out and log back in to authenticate live M-Pesa deposits.");
+        return;
+      }
+
+      const stkRes = await apiFetch("/api/prowlpay/stk-push", {
         method: "POST",
         body: {
           phone: method.detail,
           amount,
           note,
-          email: state.user.email
+          methodName: method.name
         },
-        timeoutMs: 15_000
+        timeoutMs: 20_000
       });
 
-      if (stkRes.ok && (stkRes.data?.providerReference || stkRes.data?.reference)) {
-        const ref = stkRes.data.providerReference || stkRes.data.reference;
-        submit.textContent = "Waiting for M-Pesa PIN...";
-        $("#deposit-status-text").textContent =
-          `M-Pesa prompt sent to ${method.detail}. Enter your M-Pesa PIN on your phone to approve.`;
+      if (!stkRes.ok || !stkRes.data?.reference) {
+        resetDepositUi();
+        setFormError(
+          "deposit-error",
+          stkRes.data?.error || "Could not send M-Pesa STK Push. Please check your number and try again."
+        );
+        return;
+      }
 
-        let attempts = 0;
-        const pollStatus = async () => {
-          attempts += 1;
-          if (!state.user || !$("#deposit-dialog").open) {
-            state.depositTimer = null;
-            resetDepositUi();
-            return;
+      const ref = stkRes.data.reference;
+      const totalCharged = stkRes.data.totalCharged || computeMpesaBreakdown(amount).totalStkAmount;
+      const walletCredit = stkRes.data.walletAmount || amount;
+
+      submit.textContent = "Waiting for M-Pesa PIN...";
+      if (statusTitle) statusTitle.textContent = "Check your phone and enter your M-Pesa PIN";
+      if (statusText) {
+        statusText.textContent = `M-Pesa prompt for KES ${Number(totalCharged).toLocaleString(
+          "en-KE"
+        )} sent to ${method.detail} (Wallet credit: KES ${Number(walletCredit).toLocaleString("en-KE")}).`;
+      }
+
+      let attempts = 0;
+      const pollStatus = async () => {
+        attempts += 1;
+        if (!state.user || !$("#deposit-dialog").open) {
+          state.depositTimer = null;
+          resetDepositUi();
+          return;
+        }
+
+        const poll = await apiFetch(
+          `/api/prowlpay/status/${encodeURIComponent(ref)}`,
+          { timeoutMs: 12_000 }
+        );
+        const paymentStatus = String(poll.data?.status || "pending").toLowerCase();
+
+        if (paymentStatus === "completed") {
+          state.depositTimer = null;
+          if (poll.data?.user) {
+            state.user = poll.data.user;
+            const users = loadUsers();
+            users[state.user.email.trim().toLowerCase()] = state.user;
+            writeUsers(users);
           }
-
-          const poll = await apiFetch(
-            `/api/wallet/deposit/status/${encodeURIComponent(ref)}`,
-            { timeoutMs: 10_000 }
+          $("#deposit-dialog").close();
+          renderAll();
+          resetDepositUi();
+          const receipt = poll.data?.mpesaReceipt || poll.data?.transaction?.reference || ref;
+          showToast(
+            "M-Pesa deposit complete",
+            `${formatMoney(walletCredit)} credited to your wallet. Ref ${receipt}.`,
+            "success"
           );
-          const paymentStatus = String(poll.data?.status || "PENDING").toUpperCase();
+          return;
+        }
 
-          if (paymentStatus === "PAID" || paymentStatus === "COMPLETED" || paymentStatus === "SUCCESS") {
-            state.depositTimer = null;
-            const receipt = poll.data?.mpesaReceipt || ref;
-            completeDeposit(note || `M-Pesa STK Push (${receipt})`, receipt);
-            return;
-          }
+        if (paymentStatus === "failed") {
+          state.depositTimer = null;
+          resetDepositUi();
+          setFormError(
+            "deposit-error",
+            poll.data?.reason || "M-Pesa payment was cancelled or failed. Please try again."
+          );
+          return;
+        }
 
-          if (paymentStatus === "FAILED" || paymentStatus === "CANCELLED") {
-            state.depositTimer = null;
-            resetDepositUi();
-            setFormError(
-              "deposit-error",
-              poll.data?.reason || "M-Pesa payment was cancelled or failed. Please try again."
-            );
-            return;
-          }
-
-          if (attempts >= 20) {
-            state.depositTimer = null;
-            resetDepositUi();
-            setFormError(
-              "deposit-error",
-              "Still waiting for M-Pesa confirmation. Check your phone or try again."
-            );
-            return;
-          }
-
-          state.depositTimer = window.setTimeout(pollStatus, 3000);
-        };
+        if (attempts >= 30) {
+          state.depositTimer = null;
+          resetDepositUi();
+          setFormError(
+            "deposit-error",
+            "Still waiting for M-Pesa confirmation. If you approved it, refresh in a moment to see your updated balance."
+          );
+          return;
+        }
 
         state.depositTimer = window.setTimeout(pollStatus, 3000);
-        return;
-      }
+      };
 
-      if (stkRes.status === 400 && stkRes.data?.error) {
-        resetDepositUi();
-        setFormError("deposit-error", stkRes.data.error);
-        return;
-      }
+      state.depositTimer = window.setTimeout(pollStatus, 3000);
+      return;
     }
 
     submit.textContent = "Waiting for approval...";

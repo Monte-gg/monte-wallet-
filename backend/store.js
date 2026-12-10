@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "wallets.json");
+const DEPOSITS_FILE = path.join(DATA_DIR, "deposits.json");
 
 const DEFAULT_SUPABASE_URL = "https://zffoozoifgmgplukzxzd.supabase.co";
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
@@ -244,4 +245,115 @@ export async function saveUser(user, previousEmail = null) {
   store[key] = { ...user, email: key };
   await writeLocalStore(store);
   return store[key];
+}
+
+/* ---------- Wallet Deposits Ledger (Supabase + Local JSON fallback) ---------- */
+
+async function readLocalDeposits() {
+  try {
+    const raw = await fs.readFile(DEPOSITS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (err) {
+    if (err?.code === "ENOENT") return {};
+    throw err;
+  }
+}
+
+async function writeLocalDeposits(data) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tempFile = `${DEPOSITS_FILE}.tmp`;
+  await fs.writeFile(tempFile, JSON.stringify(data, null, 2), "utf8");
+  await fs.rename(tempFile, DEPOSITS_FILE);
+}
+
+export async function createDepositRecord(record) {
+  const ref = String(record.reference || "").trim();
+  const payload = {
+    reference: ref,
+    user_id: String(record.user_id || ""),
+    user_email: String(record.user_email || "").trim().toLowerCase(),
+    phone: String(record.phone || ""),
+    wallet_amount: Number(record.wallet_amount),
+    service_fee: Number(record.service_fee || 0),
+    total_charged: Number(record.total_charged),
+    status: record.status || "pending",
+    mpesa_receipt: record.mpesa_receipt || null,
+    failure_reason: record.failure_reason || null,
+    note: String(record.note || ""),
+    method_name: String(record.method_name || "M-Pesa"),
+    credited: Boolean(record.credited),
+    created_at: record.created_at || new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest("wallet_deposits?on_conflict=reference", {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=representation",
+        body: payload
+      });
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+      return payload;
+    } catch (err) {
+      console.warn("[store] Supabase deposit write failed, using local fallback:", err.message);
+    }
+  }
+
+  const deposits = await readLocalDeposits();
+  deposits[ref] = payload;
+  await writeLocalDeposits(deposits);
+  return payload;
+}
+
+export async function getDepositByReference(reference) {
+  const ref = String(reference || "").trim();
+  if (!ref) return null;
+
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `wallet_deposits?reference=eq.${encodeURIComponent(ref)}&select=*&limit=1`
+      );
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    } catch (err) {
+      console.warn("[store] Supabase deposit read failed, using local fallback:", err.message);
+    }
+  }
+
+  const deposits = await readLocalDeposits();
+  return deposits[ref] || null;
+}
+
+export async function updateDepositRecord(reference, patch) {
+  const ref = String(reference || "").trim();
+  if (!ref) return null;
+
+  const updateBody = {
+    ...patch,
+    updated_at: new Date().toISOString()
+  };
+
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `wallet_deposits?reference=eq.${encodeURIComponent(ref)}`,
+        {
+          method: "PATCH",
+          prefer: "return=representation",
+          body: updateBody
+        }
+      );
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    } catch (err) {
+      console.warn("[store] Supabase deposit update failed, using local fallback:", err.message);
+    }
+  }
+
+  const deposits = await readLocalDeposits();
+  if (!deposits[ref]) return null;
+  deposits[ref] = { ...deposits[ref], ...updateBody };
+  await writeLocalDeposits(deposits);
+  return deposits[ref];
 }

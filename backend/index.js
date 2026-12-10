@@ -1163,12 +1163,9 @@ app.post("/api/prowlpay/stk-push", requireWalletAuth, stkLimiter, async (req, re
 
     const note = String(req.body?.note || "").trim().slice(0, 120);
     const methodName = String(req.body?.methodName || "M-Pesa").trim().slice(0, 60);
-    const callbackUrl = `${req.protocol}://${req.get("host")}/api/prowlpay/callback`;
-
     const stk = await initiateStkPush({
       phone: normalizedPhone,
-      amount: breakdown.totalStkAmount,
-      callbackUrl
+      amount: breakdown.totalStkAmount
     });
 
     const deposit = await createDepositRecord({

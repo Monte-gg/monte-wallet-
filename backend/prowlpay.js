@@ -77,7 +77,7 @@ export function normalizeKenyanPhone(rawPhone = "") {
   return null;
 }
 
-export async function initiateStkPush({ phone, amount, reference = "", callbackUrl = "" }) {
+export async function initiateStkPush({ phone, amount, reference = "" }) {
   const { apiKey, baseUrl } = getProwlpayConfig();
   if (!apiKey) {
     const err = new Error("ProwlPay is not configured on this server (missing PROWLPAY_API_KEY).");
@@ -92,24 +92,19 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
     throw err;
   }
 
-  const txReference =
-    String(reference || "").trim() ||
-    `MONTE-WALLET-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-  const body = {
-    phone: String(phone),
-    amount: roundedAmount,
-    reference: txReference,
-    ...(callbackUrl ? { callback_url: String(callbackUrl) } : {})
-  };
-
-  const res = await fetch(`${baseUrl}/stk-push`, {
+  const txReference = String(reference || "").trim() || `MONTE-WALLET-${crypto.randomUUID().toUpperCase()}`;
+  const res = await fetch(`${baseUrl}/wallet/b2c/topup`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
       Accept: "application/json"
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      phone: String(phone),
+      amount: roundedAmount,
+      reference: txReference
+    }),
     signal: AbortSignal.timeout(20_000)
   });
 
@@ -125,27 +120,27 @@ export async function initiateStkPush({ phone, amount, reference = "", callbackU
   const providerReference = String(
     data?.provider_reference ||
       json.provider_reference ||
-      data?.CheckoutRequestID ||
-      data?.checkout_request_id ||
       data?.reference ||
       data?.id ||
       json.id ||
-      txReference
+      ""
   ).trim();
 
   if (!res.ok || json.success === false || !providerReference) {
     const errMsg =
       json.message ||
       json.error ||
+      json.error_message ||
       data?.message ||
       data?.error ||
-      `M-Pesa STK Push failed (HTTP ${res.status})`;
+      (rawText ? rawText.slice(0, 220) : "") ||
+      `ProwlPay B2C wallet top-up failed (HTTP ${res.status})`;
     const err = new Error(String(errMsg));
     err.statusCode = res.status >= 400 ? res.status : 502;
     throw err;
   }
 
-  return { providerReference, raw: json };
+  return { providerReference, reference: txReference, raw: json };
 }
 
 export async function getStkPushStatus(providerReference) {
@@ -157,7 +152,7 @@ export async function getStkPushStatus(providerReference) {
   }
 
   const res = await fetch(
-    `${baseUrl}/stk-push/${encodeURIComponent(String(providerReference))}/status`,
+    `${baseUrl}/wallet/b2c/topup/status/${encodeURIComponent(String(providerReference))}`,
     {
       method: "GET",
       headers: {
@@ -177,7 +172,7 @@ export async function getStkPushStatus(providerReference) {
     json = {};
   }
 
-  if (!res.ok) {
+  if (!res.ok || json.success === false) {
     const err = new Error(json.message || json.error || `Status check failed (HTTP ${res.status})`);
     err.statusCode = res.status >= 400 ? res.status : 502;
     throw err;

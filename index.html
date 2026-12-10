@@ -33,7 +33,6 @@
     <symbol id="icon-swap" viewBox="0 0 24 24"><path d="M4 8h13M14 4l4 4-4 4M20 16H7M10 12l-4 4 4 4"/></symbol>
     <symbol id="icon-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></symbol>
     <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
-    <symbol id="icon-bank" viewBox="0 0 24 24"><path d="m3 9 9-6 9 6H3Z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></symbol>
     <symbol id="icon-crypto" viewBox="0 0 24 24"><path d="m12 2 8.7 5v10L12 22l-8.7-5V7L12 2Z"/><path d="M9 8v8M12 8v8M15 8v8M9 8h4.5a2 2 0 0 1 0 4H9m4.5 0H15a2 2 0 0 1 0 4H9"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
@@ -133,7 +132,7 @@
 
             <div class="mock-float mock-receive">
               <span class="mock-float-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
-              <span><strong>Instant deposits</strong><small>M-Pesa, Bank &amp; Crypto</small></span>
+              <span><strong>Instant deposits</strong><small>Live M-Pesa with ProwlPay</small></span>
               <span class="mock-check"><svg class="icon"><use href="#icon-check"></use></svg></span>
             </div>
 
@@ -156,7 +155,6 @@
           <p>Everything you need to practise healthy money habits</p>
           <div class="trust-pills">
             <span>M-Pesa</span>
-            <span>Bank</span>
             <span>Crypto</span>
             <span>Loggy3</span>
           </div>
@@ -204,7 +202,7 @@
             <article class="feature-card">
               <div class="feature-icon coral"><svg class="icon"><use href="#icon-phone"></use></svg></div>
               <h3>Your favourite payment methods</h3>
-              <p>Connect M-Pesa, a bank account or a crypto wallet and pick a default for quick funding.</p>
+              <p>Connect M-Pesa for live deposits and withdrawals, or add a crypto wallet for demo tracking.</p>
             </article>
 
             <article class="feature-card feature-card-wide">
@@ -224,7 +222,7 @@
           <div class="section-heading">
             <span class="kicker">Three tiny steps</span>
             <h2>From empty wallet to organised in minutes.</h2>
-            <p>No complicated setup. No bank connection. You can start practising right away.</p>
+            <p>No complicated setup or account linking. You can start practising right away.</p>
             <button class="btn btn-primary" type="button" data-open-auth="signup">
               Create your free account
               <svg class="icon"><use href="#icon-chevron-right"></use></svg>
@@ -243,7 +241,7 @@
               <span class="step-number">02</span>
               <div>
                 <h3>Add money and payment methods</h3>
-                <p>Connect M-Pesa, a bank account or crypto wallet, then fund your balance in seconds.</p>
+                <p>Connect M-Pesa to fund your balance through a live ProwlPay STK Push.</p>
               </div>
             </li>
             <li>
@@ -924,7 +922,7 @@
     </button>
     <span class="dialog-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
     <h2 id="deposit-title">Add money</h2>
-    <p class="dialog-subtitle" id="deposit-subtitle">Choose a connected payment method to fund your Monte Wallet.</p>
+    <p class="dialog-subtitle" id="deposit-subtitle">Use M-Pesa to fund your Monte Wallet through ProwlPay.</p>
 
     <form id="deposit-form" class="stack-form" novalidate>
       <fieldset class="field-group">
@@ -1228,14 +1226,13 @@
     </button>
     <span class="dialog-icon blue"><svg class="icon"><use href="#icon-phone"></use></svg></span>
     <h2 id="method-title">Add a payment method</h2>
-    <p class="dialog-subtitle">Connect a method you would like to use for deposits and withdrawals.</p>
+    <p class="dialog-subtitle">Connect an M-Pesa number for live deposits and withdrawals, or add a crypto wallet for demo tracking.</p>
 
     <form id="method-form" class="stack-form" novalidate>
       <label class="field">
         <span>Payment type</span>
         <select id="method-type">
           <option value="mpesa">M-Pesa</option>
-          <option value="bank">Bank account</option>
           <option value="crypto">Crypto wallet</option>
         </select>
       </label>
@@ -1255,7 +1252,7 @@
         <span>Make this my default payment method</span>
       </label>
 
-      <p class="form-hint">This is a demo. No account numbers are verified.</p>
+      <p class="form-hint">M-Pesa payments use ProwlPay. Crypto wallets are for demo tracking only.</p>
       <p class="form-error" id="method-error" role="alert" hidden></p>
 
       <div class="dialog-actions">

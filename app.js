@@ -45,12 +45,6 @@
       detailLabel: "M-Pesa phone number",
       placeholder: "e.g. 0712 345 678"
     },
-    bank: {
-      label: "Bank account",
-      icon: "bank",
-      detailLabel: "Bank account number",
-      placeholder: "e.g. 0123456789"
-    },
     crypto: {
       label: "Crypto wallet",
       icon: "crypto",
@@ -871,8 +865,7 @@
         lowBalanceThreshold: 500,
         alertsEnabled: true,
         methods: [
-          { id: "g_m1", type: "mpesa", name: "M-Pesa", detail: "0712 345 678", isDefault: true },
-          { id: "g_m2", type: "bank", name: "KCB Bank", detail: "1234567890", isDefault: false }
+          { id: "g_m1", type: "mpesa", name: "M-Pesa", detail: "0712 345 678", isDefault: true }
         ],
         bills: [
           { id: "g_b1", name: "Home Wi-Fi", amount: 3000, dueDay: 15, active: true, lastPaidMonth: "" },
@@ -1606,17 +1599,6 @@
           <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
         </svg>`;
     }
-    if (type === "bank") {
-      return `
-        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
-          <rect width="40" height="40" rx="10" fill="#1E3A8A"/>
-          <path d="M20 9 9 15h22L20 9Z" fill="#93C5FD"/>
-          <rect x="11" y="17" width="3" height="10" rx="1" fill="#fff"/>
-          <rect x="18.5" y="17" width="3" height="10" rx="1" fill="#fff"/>
-          <rect x="26" y="17" width="3" height="10" rx="1" fill="#fff"/>
-          <rect x="9" y="28.5" width="22" height="2.8" rx="1.4" fill="#fff"/>
-        </svg>`;
-    }
     if (type === "crypto") {
       return `
         <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -1628,13 +1610,24 @@
   }
 
   function renderMethods() {
-    const methods = state.user.wallet.methods;
+    const walletMethods = Array.isArray(state.user.wallet.methods) ? state.user.wallet.methods : [];
+    const methods = walletMethods.filter((method) => method?.type !== "bank");
+    if (methods.length !== walletMethods.length) {
+      if (methods.length && !methods.some((method) => method.isDefault)) {
+        methods[0].isDefault = true;
+      }
+      state.user.wallet.methods = methods;
+      const users = loadUsers();
+      users[state.user.email.trim().toLowerCase()] = state.user;
+      writeUsers(users);
+      scheduleBackendSync();
+    }
     const container = $("#methods-list");
 
     if (!methods.length) {
       container.innerHTML = emptyState(
         "No payment methods connected",
-        "Add M-Pesa, a bank account or a crypto wallet to send and receive money.",
+        "Connect M-Pesa for live payments or add a crypto wallet for demo tracking.",
         "phone",
         `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add a method</button>`
       );
@@ -1716,7 +1709,7 @@
     if (!state.user.wallet.methods.length) {
       showToast(
         "Add a payment method first",
-        "Use the payment methods card to connect M-Pesa, a bank or crypto wallet.",
+        "Use the payment methods card to connect M-Pesa or add a crypto wallet for demo tracking.",
         "info"
       );
       switchView("settings");

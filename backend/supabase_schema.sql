@@ -269,6 +269,7 @@ declare
   v_transactions jsonb;
   v_kept_transactions jsonb;
   v_existing jsonb;
+  v_existing_amount numeric;
   v_transaction jsonb;
   v_verified_deposits numeric;
   v_reserved_withdrawals numeric;
@@ -314,11 +315,13 @@ begin
    limit 1;
 
   if v_existing is not null then
-    if case
-         when coalesce(v_existing->>'amount', '') ~ '^[0-9]+([.][0-9]+)?$'
-           then (v_existing->>'amount')::numeric
-         else -1
-       end is distinct from (p_transaction->>'amount')::numeric
+    v_existing_amount := case
+      when coalesce(v_existing->>'amount', '') ~ '^[0-9]+([.][0-9]+)?$'
+        then (v_existing->>'amount')::numeric
+      else -1
+    end;
+
+    if v_existing_amount is distinct from (p_transaction->>'amount')::numeric
        or coalesce(v_existing->>'phone', '') is distinct from coalesce(p_transaction->>'phone', '') then
       return jsonb_build_object('ok', false, 'error', 'idempotency_conflict');
     end if;
@@ -778,3 +781,4 @@ grant execute on function public.monte_wallet_sync_user(text, text, text, text, 
   to service_role;
 grant execute on function public.monte_wallet_delete_user(text)
   to service_role;
+

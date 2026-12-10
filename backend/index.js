@@ -102,6 +102,7 @@ const withdrawLimiter = rateLimit({
   legacyHeaders: false,
   message: { ok: false, error: "Too many withdrawal attempts. Please wait before trying again." }
 });
+const withdrawalLocks = new Map();
 
 app.use("/api", apiLimiter);
 
@@ -126,6 +127,52 @@ function safeEqual(a, b) {
   const bufB = Buffer.from(String(b || ""));
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function eatDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function hasWithdrawalToday(user, now = new Date()) {
+  const today = eatDateKey(now);
+  return (user?.wallet?.transactions || []).some((item) => {
+    if (item?.type !== "withdrawal" || item?.payoutProvider !== "prowlpay") return false;
+    if (!["PROCESSING", "COMPLETED"].includes(String(item.status || "").toUpperCase())) return false;
+    return eatDateKey(item.date || item.createdAt) === today;
+  });
+}
+
+async function getWithdrawalFeeQuote(user, amount) {
+  const scheduledQuote = await getProwlpayTransferFee(amount);
+  if (hasWithdrawalToday(user)) return { ...scheduledQuote, fee: scheduledQuote.fee, freeDailyWithdrawal: false };
+  return { ...scheduledQuote, fee: 0, total: amount, freeDailyWithdrawal: true };
+}
+
+async function withWithdrawalLock(email, task) {
+  const key = normalizeEmail(email);
+  const previous = withdrawalLocks.get(key) || Promise.resolve();
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const queued = previous.catch(() => {}).then(() => held);
+  withdrawalLocks.set(key, queued);
+  await previous.catch(() => {});
+  try {
+    return await task();
+  } finally {
+    release();
+    if (withdrawalLocks.get(key) === queued) withdrawalLocks.delete(key);
+  }
 }
 
 function signToken(payload) {
@@ -834,7 +881,10 @@ app.get("/api/prowlpay/config", (_req, res) => {
 
 app.get("/api/prowlpay/withdraw-fee", requireWalletAuth, async (req, res) => {
   try {
-    const fee = await getProwlpayTransferFee(req.query.amount);
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const fee = await getWithdrawalFeeQuote(user, req.query.amount);
     return res.json({ ok: true, ...fee });
   } catch (err) {
     console.error("GET /api/prowlpay/withdraw-fee failed:", err.message);
@@ -896,54 +946,70 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
       .update(String(user.id || email))
       .digest("hex")
       .slice(0, 10)}-${clientRequestKey}`;
-    const existing = (user.wallet?.transactions || []).find(
-      (item) => item?.type === "withdrawal" && item?.reference === requestKey
-    );
-
     let feeQuote;
-    if (existing) {
-      if (Number(existing.amount) !== amount || normalizeKenyanPhone(existing.phone) !== phone) {
-        return res.status(409).json({
-          ok: false,
-          error: "This withdrawal request key was already used for a different payment."
-        });
+    let reservation;
+    await withWithdrawalLock(email, async () => {
+      user = await getUserByEmail(email);
+      if (!user) {
+        reservation = { ok: false, error: "wallet_not_found" };
+        return;
       }
-      feeQuote = {
-        fee: Number(existing.serviceFee || 0),
-        total: Number(existing.totalCharged || 0)
-      };
-      transaction = existing;
-    } else {
-      feeQuote = await getProwlpayTransferFee(amount);
-      transaction = {
-        id: `tx_${crypto.randomUUID()}`,
-        reference: requestKey,
-        type: "withdrawal",
-        direction: "out",
-        payoutProvider: "prowlpay",
-        title: `Withdrawal to ${method.name || "M-Pesa"}`,
-        amount,
-        serviceFee: feeQuote.fee,
-        totalCharged: feeQuote.total,
-        method: method.name || "M-Pesa",
-        category: "Withdrawal",
-        phone,
-        note: String(req.body?.note || "").trim().slice(0, 80),
-        status: "Processing",
-        date: new Date().toISOString()
-      };
-    }
+      if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+        reservation = { ok: false, error: "invalid_pin" };
+        return;
+      }
 
-    const reservation = await reserveWalletWithdrawal({
-      email,
-      total: feeQuote.total,
-      transaction
+      const existing = (user.wallet?.transactions || []).find(
+        (item) => item?.type === "withdrawal" && item?.reference === requestKey
+      );
+      if (existing) {
+        if (Number(existing.amount) !== amount || normalizeKenyanPhone(existing.phone) !== phone) {
+          reservation = { ok: false, error: "idempotency_conflict" };
+          return;
+        }
+        feeQuote = {
+          fee: Number(existing.serviceFee || 0),
+          total: Number(existing.totalCharged || 0),
+          freeDailyWithdrawal: Boolean(existing.freeDailyWithdrawal)
+        };
+        transaction = existing;
+      } else {
+        feeQuote = await getWithdrawalFeeQuote(user, amount);
+        transaction = {
+          id: `tx_${crypto.randomUUID()}`,
+          reference: requestKey,
+          type: "withdrawal",
+          direction: "out",
+          payoutProvider: "prowlpay",
+          title: `Withdrawal to ${method.name || "M-Pesa"}`,
+          amount,
+          serviceFee: feeQuote.fee,
+          totalCharged: feeQuote.total,
+          freeDailyWithdrawal: Boolean(feeQuote.freeDailyWithdrawal),
+          method: method.name || "M-Pesa",
+          category: "Withdrawal",
+          phone,
+          note: String(req.body?.note || "").trim().slice(0, 80),
+          status: "Processing",
+          date: new Date().toISOString()
+        };
+      }
+
+      reservation = await reserveWalletWithdrawal({
+        email,
+        total: feeQuote.total,
+        transaction
+      });
+      if (reservation?.ok) {
+        transaction = reservation.transaction || transaction;
+        user = { ...user, wallet: reservation.wallet };
+      }
     });
     if (!reservation?.ok) {
       if (reservation?.error === "insufficient_balance") {
         return res.status(409).json({
           ok: false,
-          error: `Insufficient balance. You need KES ${feeQuote.total.toFixed(2)} including the ProwlPay fee.`,
+          error: `Insufficient balance. You need KES ${feeQuote.total.toFixed(2)}${feeQuote.fee ? " including the ProwlPay fee" : ""}.`,
           balance: Number(reservation.balance || 0)
         });
       }
@@ -957,6 +1023,9 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
       }
       if (reservation?.error === "wallet_not_found") {
         return res.status(404).json({ ok: false, error: "Wallet account not found." });
+      }
+      if (reservation?.error === "invalid_pin") {
+        return res.status(401).json({ ok: false, error: "Incorrect transaction PIN. Money was not moved." });
       }
       if (reservation?.error === "idempotency_conflict") {
         return res.status(409).json({
@@ -1190,7 +1259,6 @@ app.post("/api/prowlpay/stk-push", requireWalletAuth, stkLimiter, async (req, re
       walletAmount: breakdown.walletAmount,
       serviceFee: breakdown.serviceFee,
       totalCharged: breakdown.totalStkAmount,
-      feeRate: breakdown.feeRate,
       status: "pending"
     });
   } catch (err) {

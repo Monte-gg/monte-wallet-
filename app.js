@@ -118,7 +118,6 @@
     resendCooldownTimer: null,
     forgotPinSession: null,
     prowlpay: {
-      feeRate: 0.025,
       minDepositKes: 10,
       loaded: false
     },
@@ -1748,9 +1747,6 @@
     if (state.prowlpay.loaded) return;
     const res = await apiFetch("/api/prowlpay/config", { timeoutMs: 10_000 });
     if (res.ok && res.data?.ok) {
-      if (Number.isFinite(Number(res.data.feeRate))) {
-        state.prowlpay.feeRate = Number(res.data.feeRate);
-      }
       if (Number.isFinite(Number(res.data.minDepositKes))) {
         state.prowlpay.minDepositKes = Number(res.data.minDepositKes);
       }
@@ -1801,11 +1797,11 @@
   }
 
   function computeMpesaBreakdown(amountKes) {
-    const rate = state.prowlpay.feeRate ?? 0.025;
     const walletAmount = round2(amountKes);
-    const totalStkAmount = Math.ceil(walletAmount / (1 - rate));
-    const serviceFee = round2(totalStkAmount - walletAmount);
-    return { walletAmount, serviceFee, totalStkAmount, rate };
+    const transferFee = walletAmount <= 100 ? 2 : walletAmount <= 500 ? 8 : walletAmount <= 1000 ? 12 : walletAmount <= 5000 ? 15 : 30;
+    const serviceFee = transferFee * 2;
+    const totalStkAmount = walletAmount + serviceFee;
+    return { walletAmount, serviceFee, totalStkAmount };
   }
 
   function updateMpesaFeeBreakdown() {
@@ -1834,7 +1830,7 @@
       if (creditEl) creditEl.textContent = `KES ${walletAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (feeEl) feeEl.textContent = `KES ${serviceFee.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (totalEl) totalEl.textContent = `KES ${totalStkAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      if (noteEl) noteEl.textContent = `You will receive KES ${walletAmount.toLocaleString("en-KE")} in your wallet. M-Pesa will prompt for KES ${totalStkAmount.toLocaleString("en-KE")}.`;
+      if (noteEl) noteEl.textContent = `KES ${walletAmount.toLocaleString("en-KE")} to your wallet + KES ${serviceFee.toLocaleString("en-KE")} service fee = KES ${totalStkAmount.toLocaleString("en-KE")} M-Pesa prompt.`;
       if (submit) submit.textContent = `Pay KES ${totalStkAmount.toLocaleString("en-KE")} with M-Pesa`;
     } else {
       if (creditEl) creditEl.textContent = "KES 0.00";
@@ -1896,6 +1892,7 @@
     const rawAmount = String(amountInput?.value || "").trim();
     preview.dataset.amount = "";
     preview.dataset.total = "";
+    preview.dataset.freeDailyWithdrawal = "false";
 
     if (method?.type !== "mpesa" || !rawAmount) {
       preview.hidden = true;
@@ -1906,7 +1903,7 @@
     const amount = Number(rawAmount);
     preview.hidden = false;
     if (!Number.isInteger(amount) || amount < 10) {
-      preview.textContent = "Minimum withdrawal is KES 10. Enter a whole KES amount to see the ProwlPay fee.";
+      preview.textContent = "Minimum withdrawal is KES 10. Enter a whole KES amount to see your withdrawal fee.";
       return;
     }
 
@@ -1926,9 +1923,13 @@
 
       preview.dataset.amount = String(amount);
       preview.dataset.total = String(quote.data.total);
-      preview.textContent = `Withdrawal Amount: ${formatMoney(quote.data.amount)} · Service Fee: ${formatMoney(
-        quote.data.fee
-      )} · Total Deducted: ${formatMoney(quote.data.total)}`;
+      preview.dataset.freeDailyWithdrawal = String(Boolean(quote.data.freeDailyWithdrawal));
+      const feeText = quote.data.freeDailyWithdrawal
+        ? `Service Fee: ${formatMoney(0)} (Free daily withdrawal)`
+        : `Service Fee: ${formatMoney(quote.data.fee)}`;
+      preview.textContent = `Withdrawal Amount: ${formatMoney(
+        quote.data.amount
+      )} · ${feeText} · Total Deducted: ${formatMoney(quote.data.total)}`;
     }, 250);
   }
 
@@ -3025,6 +3026,11 @@
       if (amount < minKes) {
         resetDepositUi();
         setFormError("deposit-error", `Minimum M-Pesa deposit is KES ${minKes}.`);
+        return;
+      }
+      if (!Number.isInteger(amount)) {
+        resetDepositUi();
+        setFormError("deposit-error", "Enter a whole KES amount for an M-Pesa deposit.");
         return;
       }
 

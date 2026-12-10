@@ -1,9 +1,14 @@
 import crypto from "node:crypto";
 
 const DEFAULT_PROWLPAY_BASE_URL = "https://api.prowlpay.co.ke/v1";
-const DEFAULT_DEPOSIT_FEE_RATE = 0.025;
 export const MIN_MPESA_DEPOSIT_KES = 10;
 export const MIN_MPESA_WITHDRAWAL_KES = 10;
+
+export function getProwlpayScheduledTransferFee(rawAmount) {
+  const amount = Number(rawAmount);
+  if (!Number.isInteger(amount) || amount < 1) return 0;
+  return amount <= 100 ? 2 : amount <= 500 ? 8 : amount <= 1_000 ? 12 : amount <= 5_000 ? 15 : 30;
+}
 
 function cleanEnv(value) {
   return String(value || "")
@@ -19,12 +24,7 @@ function getProwlpayConfig() {
     /\/+$/,
     ""
   );
-  const rawRate = Number(process.env.DEPOSIT_FEE_RATE);
-  const feeRate =
-    Number.isFinite(rawRate) && rawRate >= 0 && rawRate < 0.5
-      ? rawRate
-      : DEFAULT_DEPOSIT_FEE_RATE;
-  return { apiKey, baseUrl, feeRate };
+  return { apiKey, baseUrl };
 }
 
 export function isProwlpayConfigured() {
@@ -32,35 +32,31 @@ export function isProwlpayConfigured() {
 }
 
 export function getPublicProwlpayConfig() {
-  const { apiKey, feeRate } = getProwlpayConfig();
+  const { apiKey } = getProwlpayConfig();
   return {
     configured: Boolean(apiKey),
-    feeRate,
     minDepositKes: MIN_MPESA_DEPOSIT_KES
   };
 }
 
 /**
- * Pass-through gross-up fee formula so the merchant never loses money on gateway fees:
- *   totalStkAmount = Math.ceil(walletAmount / (1 - feeRate))
- *   serviceFee     = totalStkAmount - walletAmount
+ * Split the ProwlPay B2C tier fee evenly between ProwlPay and the platform.
+ * The wallet user pays both halves so the platform covers the payout cost.
  */
 export function calculateDepositBreakdown(rawWalletAmount) {
-  const { feeRate } = getProwlpayConfig();
   const walletAmount = Math.round((Number(rawWalletAmount) + Number.EPSILON) * 100) / 100;
-  if (!Number.isFinite(walletAmount) || walletAmount < MIN_MPESA_DEPOSIT_KES) {
-    const err = new Error(`Minimum M-Pesa deposit is KES ${MIN_MPESA_DEPOSIT_KES}.`);
+  if (!Number.isFinite(walletAmount) || !Number.isInteger(walletAmount) || walletAmount < MIN_MPESA_DEPOSIT_KES) {
+    const err = new Error(`Minimum M-Pesa deposit is KES ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KES amount.`);
     err.statusCode = 400;
     throw err;
   }
 
-  const totalStkAmount = Math.ceil(walletAmount / (1 - feeRate));
-  const serviceFee = Math.round((totalStkAmount - walletAmount + Number.EPSILON) * 100) / 100;
+  const serviceFee = getProwlpayScheduledTransferFee(walletAmount) * 2;
+  const totalStkAmount = walletAmount + serviceFee;
   return {
     walletAmount,
     serviceFee,
-    totalStkAmount,
-    feeRate
+    totalStkAmount
   };
 }
 
@@ -229,7 +225,7 @@ export async function getProwlpayTransferFee(rawAmount) {
     throw err;
   }
 
-  const scheduledFee = amount <= 100 ? 2 : amount <= 500 ? 8 : amount <= 1_000 ? 12 : amount <= 5_000 ? 15 : 30;
+  const scheduledFee = getProwlpayScheduledTransferFee(amount);
 
   try {
     const res = await fetch(`${baseUrl}/transfers/fees?amount=${encodeURIComponent(String(amount))}`, {

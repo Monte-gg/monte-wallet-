@@ -4012,6 +4012,61 @@ input[type="number"]::-webkit-inner-spin-button {
   }
 }
 
+/* ---------- Targeted layout refinements ---------- */
+@media (min-width: 981px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+
+.overview-split {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.overview-split > .side-stack {
+  order: -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.overview-split > .recent-panel {
+  grid-column: 1 / -1;
+}
+
+.settings-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "profile preferences"
+    "security methods"
+    "referral referral";
+  align-items: stretch;
+}
+
+#profile-card { grid-area: profile; }
+#preferences-card { grid-area: preferences; }
+#security-card { grid-area: security; }
+#methods-card { grid-area: methods; }
+#referral-card { grid-area: referral; }
+
+@media (max-width: 760px) {
+  .overview-split > .side-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "profile"
+      "preferences"
+      "security"
+      "methods"
+      "referral";
+  }
+}
+
 @media (max-width: 520px) {
   .topbar {
     min-height: 78px;

@@ -5841,7 +5841,7 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 
 /* Give the virtual-card title a little breathing room before the preview. */
 .virtual-card-dialog #virtual-card-title { margin-bottom: 16px; }
-.virtual-card-dialog .virtual-card-shell { margin-top: 12px; }
+.virtual-card-dialog .virtual-card-shell { margin-top: 20px; }
 
 @media (max-width: 760px) {
   .balance-card-inner { min-height: 295px; }

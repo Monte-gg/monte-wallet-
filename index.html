@@ -452,6 +452,10 @@
                   <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
                   <span>Withdraw</span>
                 </button>
+                <button class="quick-action" type="button" data-open-dialog="transfer">
+                  <span class="quick-icon"><svg class="icon"><use href="#icon-swap"></use></svg></span>
+                  <span>Send to Monte User</span>
+                </button>
                 <button class="quick-action" type="button" data-open-dialog="request-deposit">
                   <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
                   <span>Request</span>
@@ -513,15 +517,15 @@
             <div class="summary-grid">
               <article class="summary-card">
                 <span class="summary-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
-                <div><p>Money in this month</p><h3 id="activity-in">KES 0.00</h3></div>
+                <div><p>Total In</p><h3 id="activity-in">KES 0.00</h3></div>
               </article>
               <article class="summary-card">
                 <span class="summary-icon coral"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
-                <div><p>Money out this month</p><h3 id="activity-out">KES 0.00</h3></div>
+                <div><p>Total Out</p><h3 id="activity-out">KES 0.00</h3></div>
               </article>
               <article class="summary-card">
                 <span class="summary-icon lime"><svg class="icon"><use href="#icon-swap"></use></svg></span>
-                <div><p>Moved to bills &amp; savings</p><h3 id="activity-internal">KES 0.00</h3></div>
+                <div><p>Total Saved</p><h3 id="activity-internal">KES 0.00</h3></div>
               </article>
             </div>
 
@@ -530,6 +534,10 @@
                 <div>
                   <span class="panel-kicker">Your history</span>
                   <h2>All activity</h2>
+                </div>
+                <div class="activity-export-tools">
+                  <label class="field activity-month-field"><span class="sr-only">Statement month</span><input type="month" id="activity-month" aria-label="Select statement month" /></label>
+                  <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
                 </div>
                 <div class="filter-tabs" role="group" aria-label="Filter transactions">
                   <button class="filter-tab is-active" type="button" data-activity-filter="all">All</button>
@@ -764,6 +772,12 @@
                     <input type="number" id="low-balance-input" min="0" max="1000000" step="1" />
                   </label>
 
+                  <label class="field">
+                    <span>Auto-Save Split on Deposits (%)</span>
+                    <input type="number" id="settings-autosave-percent" min="0" max="50" step="1" value="0" />
+                    <small>Automatically lock this percentage of each confirmed deposit into savings. Choose 0–50%.</small>
+                  </label>
+
                   <label class="switch-row">
                     <span>
                       <strong>Low-balance alerts</strong>
@@ -876,6 +890,18 @@
         </label>
       </div>
 
+      <label class="field" id="auth-autosave-row" hidden>
+        <span>Auto-Save Split on Deposits</span>
+        <select id="auth-autosave-select">
+          <option value="0">Off (0%)</option><option value="5">5%</option><option value="10">10%</option>
+          <option value="15">15%</option><option value="20">20%</option><option value="custom">Custom %</option>
+        </select>
+      </label>
+      <label class="field" id="auth-autosave-custom-row" hidden>
+        <span>Custom percentage (0–50%)</span>
+        <input type="number" id="auth-autosave-custom" min="0" max="50" step="1" value="25" />
+      </label>
+
       <label class="field" id="auth-pin-row">
         <span>4-digit PIN</span>
         <input type="password" id="auth-pin" inputmode="numeric" autocomplete="current-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required />
@@ -909,6 +935,33 @@
     </form>
 
     <p class="auth-privacy"><svg class="icon"><use href="#icon-shield"></use></svg> Protected with hashed 4-digit PIN &amp; cloud sync.</p>
+  </dialog>
+
+  <dialog class="dialog" id="transfer-dialog" aria-labelledby="transfer-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-swap"></use></svg></span>
+    <h2 id="transfer-title">Send to Monte User</h2>
+    <p class="dialog-subtitle">Send money instantly to another Monte Wallet. There is no service fee.</p>
+    <form id="transfer-form" class="stack-form" novalidate>
+      <label class="field"><span>Recipient email or phone</span><input id="transfer-recipient" type="text" maxlength="120" placeholder="email@example.com or 0712 345 678" required /></label>
+      <label class="field"><span>Amount</span><span class="money-input"><span>KES</span><input id="transfer-amount" type="number" min="10" step="1" required /></span></label>
+      <label class="field"><span>Note <small>(optional)</small></span><input id="transfer-note" type="text" maxlength="120" placeholder="What is this for?" /></label>
+      <label class="field"><span>4-digit PIN</span><input id="transfer-pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required /></label>
+      <p class="form-hint">Service Fee: KES 0.00 (Free Monte-to-Monte transfer)</p>
+      <p class="form-error" id="transfer-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" id="transfer-submit" type="submit">Send money</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog wallet-lock-dialog" id="wallet-lock-dialog" aria-labelledby="wallet-lock-title">
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="wallet-lock-title">Wallet Locked</h2>
+    <p class="dialog-subtitle">For your security, enter your 4-digit PIN to continue.</p>
+    <form id="wallet-unlock-form" class="stack-form" novalidate>
+      <label class="field"><span>4-digit PIN</span><input type="password" id="wallet-unlock-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required /></label>
+      <p class="form-error" id="wallet-unlock-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" id="wallet-unlock-submit" type="submit">Unlock wallet</button>
+    </form>
   </dialog>
 
   <!-- =========================================================

@@ -80,6 +80,7 @@ declare
   v_reserved_budgets numeric;
   v_reserved_savings numeric;
   v_cashable_balance numeric;
+  v_net_transfers numeric := 0;
   v_version bigint;
 begin
   if coalesce(trim(p_reference), '') = ''
@@ -171,6 +172,12 @@ begin
      and credited = true
      and payout_eligible = true
      and status = 'completed';
+  select coalesce(sum(case
+      when item->>'type' = 'transfer' and item->>'direction' = 'out' then -coalesce(nullif(item->>'amount', '')::numeric, 0)
+      when item->>'type' = 'receive' and item->>'category' = 'Transfer' then coalesce(nullif(item->>'amount', '')::numeric, 0)
+      else 0 end), 0)
+    into v_net_transfers
+    from jsonb_array_elements(v_transactions) as transactions(item);
   select coalesce(sum(
       case
         when coalesce(item->>'totalCharged', '') ~ '^[0-9]+([.][0-9]+)?$'
@@ -204,7 +211,7 @@ begin
     ) as goals(goal);
   v_cashable_balance := greatest(
     0,
-    v_verified_deposits + v_amount - v_reserved_withdrawals
+    v_verified_deposits + v_net_transfers + v_amount - v_reserved_withdrawals
       - v_reserved_budgets - v_reserved_savings
   );
   v_wallet := jsonb_set(
@@ -276,6 +283,7 @@ declare
   v_reserved_budgets numeric;
   v_reserved_savings numeric;
   v_cashable_balance numeric;
+  v_net_transfers numeric := 0;
   v_version bigint;
 begin
   if p_total is null
@@ -345,6 +353,12 @@ begin
      and credited = true
      and payout_eligible = true
      and status = 'completed';
+  select coalesce(sum(case
+      when item->>'type' = 'transfer' and item->>'direction' = 'out' then -coalesce(nullif(item->>'amount', '')::numeric, 0)
+      when item->>'type' = 'receive' and item->>'category' = 'Transfer' then coalesce(nullif(item->>'amount', '')::numeric, 0)
+      else 0 end), 0)
+    into v_net_transfers
+    from jsonb_array_elements(v_transactions) as transactions(item);
 
   select coalesce(sum(
       case
@@ -381,7 +395,7 @@ begin
 
   v_cashable_balance := greatest(
     0,
-    v_verified_deposits - v_reserved_withdrawals - v_reserved_budgets - v_reserved_savings
+    v_verified_deposits + v_net_transfers - v_reserved_withdrawals - v_reserved_budgets - v_reserved_savings
   );
   if v_balance < p_total then
     return jsonb_build_object(
@@ -569,6 +583,7 @@ declare
   v_reserved_budgets numeric;
   v_reserved_savings numeric;
   v_cashable_balance numeric;
+  v_net_transfers numeric := 0;
   v_requested_balance numeric;
   v_current_version bigint;
   v_requested_version bigint;
@@ -631,6 +646,12 @@ begin
      and credited = true
      and payout_eligible = true
      and status = 'completed';
+  select coalesce(sum(case
+      when item->>'type' = 'transfer' and item->>'direction' = 'out' then -coalesce(nullif(item->>'amount', '')::numeric, 0)
+      when item->>'type' = 'receive' and item->>'category' = 'Transfer' then coalesce(nullif(item->>'amount', '')::numeric, 0)
+      else 0 end), 0)
+    into v_net_transfers
+    from jsonb_array_elements(v_transactions) as transactions(item);
 
   select coalesce(sum(
       case
@@ -667,7 +688,7 @@ begin
 
   v_cashable_balance := greatest(
     0,
-    v_verified_deposits - v_reserved_withdrawals - v_reserved_budgets - v_reserved_savings
+    v_verified_deposits + v_net_transfers - v_reserved_withdrawals - v_reserved_budgets - v_reserved_savings
   );
   v_requested_balance := case
     when coalesce(v_wallet->>'balance', '') ~ '^[0-9]+([.][0-9]+)?$'
@@ -780,5 +801,84 @@ grant execute on function public.monte_wallet_update_withdrawal(text, text, text
 grant execute on function public.monte_wallet_sync_user(text, text, text, text, text, jsonb)
   to service_role;
 grant execute on function public.monte_wallet_delete_user(text)
+  to service_role;
+
+create or replace function public.monte_wallet_transfer(
+  p_sender_email text,
+  p_recipient_email text,
+  p_amount numeric,
+  p_sender_transaction jsonb,
+  p_recipient_transaction jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_sender public.monte_wallets%rowtype;
+  v_recipient public.monte_wallets%rowtype;
+  v_sender_wallet jsonb;
+  v_recipient_wallet jsonb;
+  v_sender_balance numeric;
+  v_recipient_balance numeric;
+  v_sender_version bigint;
+  v_recipient_version bigint;
+  v_existing jsonb;
+begin
+  if coalesce(trim(p_sender_email), '') = '' or coalesce(trim(p_recipient_email), '') = ''
+     or lower(trim(p_sender_email)) = lower(trim(p_recipient_email))
+     or p_amount is null or p_amount < 10 or p_amount <> trunc(p_amount)
+     or jsonb_typeof(p_sender_transaction) <> 'object'
+     or jsonb_typeof(p_recipient_transaction) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_transfer');
+  end if;
+
+  perform 1 from public.monte_wallets
+   where email in (lower(trim(p_sender_email)), lower(trim(p_recipient_email)))
+   order by email for update;
+  select * into v_sender from public.monte_wallets where email = lower(trim(p_sender_email));
+  select * into v_recipient from public.monte_wallets where email = lower(trim(p_recipient_email));
+  if v_sender.id is null or v_recipient.id is null then
+    return jsonb_build_object('ok', false, 'error', 'wallet_not_found');
+  end if;
+
+  v_sender_wallet := coalesce(v_sender.wallet, '{}'::jsonb);
+  v_recipient_wallet := coalesce(v_recipient.wallet, '{}'::jsonb);
+  select item into v_existing
+    from jsonb_array_elements(coalesce(v_sender_wallet->'transactions', '[]'::jsonb)) as entries(item)
+   where item->>'type' = 'transfer' and item->>'reference' = p_sender_transaction->>'reference'
+   limit 1;
+  if v_existing is not null then
+    if v_existing->>'recipientEmail' <> lower(trim(p_recipient_email))
+       or coalesce(v_existing->>'amount', '') <> coalesce(p_sender_transaction->>'amount', '') then
+      return jsonb_build_object('ok', false, 'error', 'idempotency_conflict');
+    end if;
+    return jsonb_build_object('ok', true, 'sender', to_jsonb(v_sender), 'recipient', to_jsonb(v_recipient));
+  end if;
+  v_sender_balance := greatest(coalesce(nullif(v_sender_wallet->>'balance', '')::numeric, 0), 0);
+  if v_sender_balance < p_amount then
+    return jsonb_build_object('ok', false, 'error', 'insufficient_balance');
+  end if;
+  v_recipient_balance := greatest(coalesce(nullif(v_recipient_wallet->>'balance', '')::numeric, 0), 0);
+  v_sender_version := coalesce(nullif(v_sender_wallet->>'_serverVersion', '')::bigint, 0);
+  v_recipient_version := coalesce(nullif(v_recipient_wallet->>'_serverVersion', '')::bigint, 0);
+  v_sender_wallet := jsonb_set(v_sender_wallet, '{balance}', to_jsonb(round(v_sender_balance - p_amount, 2)), true);
+  v_sender_wallet := jsonb_set(v_sender_wallet, '{transactions}', jsonb_build_array(p_sender_transaction) || coalesce(v_sender_wallet->'transactions', '[]'::jsonb), true);
+  v_sender_wallet := jsonb_set(v_sender_wallet, '{_serverVersion}', to_jsonb(v_sender_version + 1), true);
+  v_recipient_wallet := jsonb_set(v_recipient_wallet, '{balance}', to_jsonb(round(v_recipient_balance + p_amount, 2)), true);
+  v_recipient_wallet := jsonb_set(v_recipient_wallet, '{transactions}', jsonb_build_array(p_recipient_transaction) || coalesce(v_recipient_wallet->'transactions', '[]'::jsonb), true);
+  v_recipient_wallet := jsonb_set(v_recipient_wallet, '{_serverVersion}', to_jsonb(v_recipient_version + 1), true);
+  update public.monte_wallets set wallet = v_sender_wallet, updated_at = clock_timestamp()
+   where email = lower(trim(p_sender_email)) returning * into v_sender;
+  update public.monte_wallets set wallet = v_recipient_wallet, updated_at = clock_timestamp()
+   where email = lower(trim(p_recipient_email)) returning * into v_recipient;
+  return jsonb_build_object('ok', true, 'sender', to_jsonb(v_sender), 'recipient', to_jsonb(v_recipient));
+end;
+$$;
+
+revoke all on function public.monte_wallet_transfer(text, text, numeric, jsonb, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.monte_wallet_transfer(text, text, numeric, jsonb, jsonb)
   to service_role;
 

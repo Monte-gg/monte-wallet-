@@ -99,7 +99,7 @@ async function supabaseAdminRpc(functionName, body) {
       responseError = {};
     }
     const err = new Error(
-      `Supabase withdrawal RPC failed (${res.status}): ${String(
+      `Supabase RPC failed (${res.status}): ${String(
         responseError.message || text
       ).slice(0, 220)}`
     );
@@ -320,6 +320,23 @@ export async function syncWalletUser(user, currentEmail) {
     throw err;
   }
   return rowToUser(result.user);
+}
+
+export async function transferWalletFunds({ senderEmail, recipientEmail, amount, senderTransaction, recipientTransaction }) {
+  const result = await supabaseAdminRpc("monte_wallet_transfer", {
+    p_sender_email: String(senderEmail || "").trim().toLowerCase(),
+    p_recipient_email: String(recipientEmail || "").trim().toLowerCase(),
+    p_amount: Number(amount),
+    p_sender_transaction: senderTransaction,
+    p_recipient_transaction: recipientTransaction
+  });
+  if (!result?.ok || !result.sender || !result.recipient) {
+    const err = new Error(`Supabase wallet transfer failed (${result?.error || "unknown error"}).`);
+    err.code = result?.error || "unknown_error";
+    err.status = ["insufficient_balance", "idempotency_conflict"].includes(err.code) ? 409 : err.code === "wallet_not_found" ? 404 : 500;
+    throw err;
+  }
+  return { sender: rowToUser(result.sender), recipient: rowToUser(result.recipient) };
 }
 
 export async function creditWalletDeposit({ email, reference, transaction, mpesaReceipt = "" }) {

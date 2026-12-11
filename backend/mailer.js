@@ -223,3 +223,27 @@ export async function sendAccountDeletedEmail({ email, name = "there" }) {
     html
   });
 }
+
+export async function sendLoginAlertEmail({ email, name = "there", timestamp = new Date().toISOString() }) {
+  const safeName = escapeHtml(name || "there");
+  const safeTime = escapeHtml(new Date(timestamp).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }));
+  const html = renderWalletEmail({
+    preheader: "A successful sign-in to your Monte Wallet was recorded.",
+    eyebrow: "SECURITY ALERT",
+    heading: `New login, ${safeName}`,
+    bodyHtml: `<p style="margin:0;">Your Monte Wallet account was signed into at <strong>${safeTime} (EAT)</strong>. If this was not you, change your PIN and contact support.</p>`
+  });
+  return sendEmail({ to: email, toName: name, subject: "Monte Wallet — New login alert", html });
+}
+
+export async function sendWithdrawalAlertEmail({ email, name = "there", amount, fee, phone, reference, timestamp = new Date().toISOString() }) {
+  const safeName = escapeHtml(name || "there");
+  const safeTime = escapeHtml(new Date(timestamp).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }));
+  const html = renderWalletEmail({
+    preheader: `M-Pesa withdrawal of KES ${Number(amount || 0).toFixed(2)} completed.`,
+    eyebrow: "WITHDRAWAL ALERT",
+    heading: `Withdrawal completed, ${safeName}`,
+    bodyHtml: `<p style="margin:0 0 10px;">KES <strong>${Number(amount || 0).toFixed(2)}</strong> was sent to M-Pesa number <strong>${escapeHtml(phone || "")}</strong>. Service fee: KES ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
+  });
+  return sendEmail({ to: email, toName: name, subject: "Monte Wallet — M-Pesa withdrawal completed", html });
+}

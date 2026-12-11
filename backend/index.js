@@ -17,6 +17,7 @@ import {
   reserveWalletWithdrawal,
   saveUser,
   syncWalletUser,
+  transferWalletFunds,
   updateWalletWithdrawal,
   updateDepositRecord
 } from "./store.js";
@@ -36,7 +37,9 @@ import {
 import {
   isBrevoConfigured,
   sendAccountDeletedEmail,
+  sendLoginAlertEmail,
   sendPinResetEmail,
+  sendWithdrawalAlertEmail,
   sendVerificationCodeEmail,
   sendWelcomeEmail
 } from "./mailer.js";
@@ -104,6 +107,7 @@ const withdrawLimiter = rateLimit({
   message: { ok: false, error: "Too many withdrawal attempts. Please wait before trying again." }
 });
 const withdrawalLocks = new Map();
+const withdrawalAlertSent = new Set();
 
 app.use("/api", apiLimiter);
 
@@ -274,6 +278,7 @@ function defaultWallet(wallet = {}, phone = "") {
         ? Number(wallet._serverVersion)
         : 0,
     billsBudget: Number(wallet.billsBudget) || 0,
+    autoSavePercent: Math.max(0, Math.min(50, Number(wallet.autoSavePercent) || 0)),
     currency: wallet.currency || "KES",
     lowBalanceThreshold: Number(wallet.lowBalanceThreshold ?? 500),
     alertsEnabled: wallet.alertsEnabled !== false,
@@ -603,10 +608,92 @@ app.post("/api/wallet/login", async (req, res) => {
     }
 
     const token = signToken({ id: user.id, email: user.email });
+    sendLoginAlertEmail({ email: user.email, name: user.fullName, timestamp: new Date().toISOString() }).catch(() => {});
     return res.json({ ok: true, token, user });
   } catch (err) {
     console.error("POST /api/wallet/login failed:", err);
     return res.status(500).json({ ok: false, error: "Could not log in right now." });
+  }
+});
+
+app.post("/api/wallet/verify-pin", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect PIN." });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("POST /api/wallet/verify-pin failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not verify PIN." });
+  }
+});
+
+app.post("/api/wallet/transfer", requireWalletAuth, async (req, res) => {
+  const email = normalizeEmail(req.walletAuth.email);
+  try {
+    const recipientIdentifier = String(req.body?.recipientIdentifier || "").trim();
+    const amount = Number(req.body?.amount);
+    const pinHash = String(req.body?.pinHash || "").trim();
+    const note = String(req.body?.note || "").trim().slice(0, 120);
+    const transferRequestId = String(req.body?.requestId || "").trim();
+    if (!recipientIdentifier) return res.status(400).json({ ok: false, error: "Enter the recipient email or phone number." });
+    if (!Number.isInteger(amount) || amount < 10) return res.status(400).json({ ok: false, error: "Minimum Monte transfer is KES 10. Enter a whole KES amount." });
+    let outcome;
+    await withWithdrawalLock(email, async () => {
+      const sender = await getUserByEmail(email);
+      if (!sender) { outcome = { error: "not_found" }; return; }
+      if (!pinHash || !safeEqual(pinHash, sender.pinHash)) { outcome = { error: "pin" }; return; }
+      const recipient = await getUserByIdentifier(recipientIdentifier);
+      if (!recipient) { outcome = { error: "recipient" }; return; }
+      if (recipient.id === sender.id || normalizeEmail(recipient.email) === email) { outcome = { error: "self" }; return; }
+      const balance = Number(sender.wallet?.balance || 0);
+      if (balance < amount) { outcome = { error: "balance", balance }; return; }
+      const reference = /^[A-Za-z0-9_-]{1,70}$/.test(transferRequestId)
+        ? `MW-TX-${crypto.createHash("sha256").update(String(sender.id || email)).digest("hex").slice(0, 10)}-${transferRequestId}`
+        : `MW-TX-${crypto.randomUUID()}`;
+      const timestamp = new Date().toISOString();
+      const senderReceipt = {
+        id: `tx_${crypto.randomUUID()}`, reference, type: "transfer", direction: "out",
+        title: `Sent to ${recipient.fullName || recipient.email}`, amount, serviceFee: 0,
+        totalCharged: amount, method: "Monte Wallet", category: "Transfer", note,
+        recipientEmail: recipient.email, status: "Completed", date: timestamp
+      };
+      const recipientReceipt = {
+        id: `tx_${crypto.randomUUID()}`, reference, type: "receive", direction: "in",
+        title: `Received from ${sender.fullName || sender.email}`, amount, serviceFee: 0,
+        method: "Monte Wallet", category: "Transfer", note,
+        senderEmail: sender.email, status: "Completed", date: timestamp
+      };
+      const saved = await transferWalletFunds({
+        senderEmail: sender.email,
+        recipientEmail: recipient.email,
+        amount,
+        senderTransaction: senderReceipt,
+        recipientTransaction: recipientReceipt
+      });
+      outcome = { sender: saved.sender, recipient: saved.recipient, transaction: senderReceipt };
+    });
+    if (!outcome || outcome.error) {
+      const errors = {
+        not_found: [404, "Wallet account not found."], pin: [401, "Incorrect transaction PIN."],
+        recipient: [404, "No Monte Wallet account found for that email or phone number."],
+        self: [400, "You cannot send money to your own wallet."], balance: [409, "Insufficient wallet balance."]
+      };
+      const [status, message] = errors[outcome?.error] || [500, "Could not complete transfer."];
+      return res.status(status).json({ ok: false, error: message, ...(outcome?.balance !== undefined ? { balance: outcome.balance } : {}) });
+    }
+    return res.json({ ok: true, user: outcome.sender, transaction: outcome.transaction, fee: 0, recipientName: outcome.recipient.fullName });
+  } catch (err) {
+    console.error("POST /api/wallet/transfer failed:", err.message);
+    const message = err.code === "insufficient_balance"
+      ? "Insufficient wallet balance. Refresh your wallet and try again."
+      : err.code === "idempotency_conflict"
+        ? "This transfer request key was already used for different details. Start a new transfer."
+        : "Could not complete the transfer. If the balance changed, refresh and check your receipts.";
+    return res.status(err.status || 500).json({ ok: false, error: message });
   }
 });
 
@@ -824,7 +911,8 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
               credited: true,
               mpesa_receipt: mpesaReceipt || latestDeposit.mpesa_receipt || null
             });
-      return { user, transaction: existingTx || null, deposit: updatedDep || latestDeposit };
+      const settledUser = existingTx ? await applyDepositAutoSave(user, existingTx, ref) : user;
+      return { user: settledUser, transaction: existingTx || null, deposit: updatedDep || latestDeposit };
     }
 
     // Credit only after the provider confirms payment; the Supabase RPC updates
@@ -859,14 +947,54 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
       mpesaReceipt
     });
 
+    const creditedUser = { ...user, wallet: credited.wallet };
+    const savedUser = await applyDepositAutoSave(creditedUser, credited.transaction || transaction, ref);
     return {
-      user: { ...user, wallet: credited.wallet },
-      transaction: credited.transaction || transaction,
+      user: savedUser,
+      transaction: savedUser.wallet.transactions.find((tx) => tx.prowlpayReference === ref) || credited.transaction || transaction,
       deposit: credited.deposit || { ...latestDeposit, status: "completed", credited: true }
     };
   } finally {
     inFlightDepositCredits.delete(ref);
   }
+}
+
+async function applyDepositAutoSave(user, depositTransaction, reference) {
+  const wallet = user?.wallet || {};
+  const percent = Math.max(0, Math.min(50, Number(wallet.autoSavePercent) || 0));
+  if (!percent || !depositTransaction) return user;
+  const alreadyApplied = (wallet.transactions || []).some((tx) => tx?.autoSaveDepositReference === reference);
+  if (alreadyApplied) return user;
+  const savedKes = Math.floor(Number(depositTransaction.amount || 0) * percent / 100);
+  if (savedKes < 1) return user;
+  const updatedTransactions = (wallet.transactions || []).map((tx) => tx.id === depositTransaction.id
+    ? { ...tx, autoSavePercent: percent, autoSaveAmount: savedKes, note: `${tx.note || ""}${tx.note ? " · " : ""}Auto-Save ${percent}%: KES ${savedKes} locked to savings; KES ${Number(tx.amount || 0) - savedKes} remains available.` }
+    : tx);
+  const goals = Array.isArray(wallet.goals) ? [...wallet.goals] : [];
+  let goal = goals[0];
+  if (!goal) {
+    goal = { id: `goal_${crypto.randomUUID()}`, name: "Auto-Save Vault", target: 0, saved: 0, createdAt: new Date().toISOString(), autoSave: true };
+    goals.push(goal);
+  }
+  const amountSaved = Number(goal.saved || goal.currentAmount || 0) + savedKes;
+  goal.saved = amountSaved;
+  goal.currentAmount = amountSaved;
+  const savingsReceipt = {
+    id: `tx_${crypto.randomUUID()}`, reference: `MW-AUTOSAVE-${reference}`,
+    type: "savings", direction: "internal", title: `Auto-Save · ${goal.name || "Savings goal"}`,
+    amount: savedKes, method: "Monte Wallet", category: "Auto-Save",
+    autoSavePercent: percent,
+    note: `${percent}% of deposit ${reference} locked automatically.`,
+    autoSaveDepositReference: reference, status: "Completed", date: new Date().toISOString()
+  };
+  const updatedWallet = {
+    ...wallet,
+    balance: Math.max(0, Number(wallet.balance || 0) - savedKes),
+    goals,
+    transactions: [savingsReceipt, ...updatedTransactions].slice(0, 120)
+  };
+  const updated = await syncWalletUser({ ...user, wallet: updatedWallet }, user.email);
+  return updated;
 }
 
 function getWithdrawalStatus(providerStatus) {
@@ -891,6 +1019,21 @@ async function saveWithdrawalStatus(user, transaction, providerResult, extraPatc
   });
   if (!result?.ok) {
     throw new Error(`Could not update withdrawal receipt (${result?.error || "unknown error"}).`);
+  }
+  if (status === "COMPLETED") {
+    const alertKey = `${user.email}:${transaction.reference}`;
+    if (!withdrawalAlertSent.has(alertKey)) {
+      withdrawalAlertSent.add(alertKey);
+      sendWithdrawalAlertEmail({
+        email: user.email,
+        name: user.fullName,
+        amount: transaction.amount,
+        fee: transaction.serviceFee,
+        phone: transaction.phone,
+        reference: transaction.reference,
+        timestamp: new Date().toISOString()
+      }).catch(() => {});
+    }
   }
   return {
     status,

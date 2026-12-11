@@ -74,10 +74,15 @@
       title: "Transaction receipts",
       subtitle: "View, print, or download PDF receipts for every transaction."
     },
+    profile: {
+      eyebrow: "Profile",
+      title: "Your profile",
+      subtitle: "Manage your personal details, transaction security and invites."
+    },
     settings: {
       eyebrow: "Settings",
-      title: "Account & settings",
-      subtitle: "Profile, security, payment methods and wallet preferences."
+      title: "Wallet & payment settings",
+      subtitle: "Manage wallet preferences and your M-Pesa payment method."
     }
   };
 
@@ -1136,7 +1141,7 @@
 
     renderTopbar();
 
-    if (view === "settings") renderSettings();
+    if (view === "profile" || view === "settings") renderSettings();
     if (view === "activity") renderActivity();
     if (view === "bills") renderBills();
     if (view === "savings") renderSavings();
@@ -1144,7 +1149,7 @@
     if (view === "overview") renderOverview();
 
     if (options.scroll !== false) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      $(".app-main")?.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 

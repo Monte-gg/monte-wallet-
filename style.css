@@ -4038,18 +4038,33 @@ input[type="number"]::-webkit-inner-spin-button {
 
 .settings-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-areas:
-    "profile preferences"
-    "security methods"
-    "referral referral";
-  align-items: stretch;
+  grid-template-areas: "preferences methods";
+  align-items: start;
 }
 
-#profile-card { grid-area: profile; }
-#preferences-card { grid-area: preferences; }
-#security-card { grid-area: security; }
-#methods-card { grid-area: methods; }
-#referral-card { grid-area: referral; }
+.settings-grid > #preferences-card { grid-area: preferences; }
+.settings-grid > #methods-card { grid-area: methods; }
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "profile security" "referral referral";
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+}
+
+.profile-grid > #profile-card,
+.profile-grid > #security-card,
+.profile-grid > #referral-card {
+  grid-area: auto;
+  min-width: 0;
+}
+
+.profile-grid > #referral-card {
+  grid-column: 1 / -1;
+}
 
 @media (max-width: 760px) {
   .overview-split > .side-stack {
@@ -4058,12 +4073,12 @@ input[type="number"]::-webkit-inner-spin-button {
 
   .settings-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "profile"
-      "preferences"
-      "security"
-      "methods"
-      "referral";
+    grid-template-areas: "preferences" "methods";
+  }
+
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "profile" "security" "referral";
   }
 }
 
@@ -5336,14 +5351,18 @@ html[data-theme="dark"] .mpesa-fee-card {
 }
 
 @media (max-width: 960px) {
+  .side-nav {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
   .settings-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "profile"
-      "preferences"
-      "security"
-      "methods"
-      "referral";
+    grid-template-areas: "preferences" "methods";
+  }
+
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "profile" "security" "referral";
   }
 }
 

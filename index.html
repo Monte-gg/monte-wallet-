@@ -346,6 +346,10 @@
           <svg class="icon"><use href="#icon-receipt"></use></svg>
           <span>Receipts</span>
         </button>
+        <button class="nav-item" type="button" data-view="profile">
+          <svg class="icon"><use href="#icon-user"></use></svg>
+          <span>Profile</span>
+        </button>
         <button class="nav-item" type="button" data-view="settings">
           <svg class="icon"><use href="#icon-settings"></use></svg>
           <span>Settings</span>
@@ -627,7 +631,6 @@
             <div class="goals-grid" id="goals-list"></div>
           </section>
 
-          <!-- SETTINGS -->
           <!-- RECEIPTS -->
           <section class="view" id="view-receipts" hidden>
             <div class="view-intro">
@@ -652,17 +655,16 @@
             </section>
           </section>
 
-          <!-- SETTINGS -->
-          <section class="view" id="view-settings" hidden>
+          <!-- PROFILE -->
+          <section class="view" id="view-profile" hidden>
             <div class="view-intro">
               <div>
-                <span class="kicker">Make it feel like yours</span>
-                <h2>Account &amp; settings</h2>
-                <p>Update your profile, transaction PIN, payment methods and wallet preferences.</p>
+                <span class="kicker">Your account</span>
+                <h2>Profile</h2>
+                <p>Manage your personal details, transaction PIN and invites.</p>
               </div>
             </div>
-
-            <div class="settings-grid">
+            <div class="profile-grid">
               <section class="panel settings-card" id="profile-card">
                 <div class="panel-heading compact">
                   <div>
@@ -714,6 +716,68 @@
                   <button class="btn btn-dark" type="submit">Save profile</button>
                 </form>
               </section>
+              <section class="panel settings-card" id="security-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Keep it private</span>
+                    <h2>Transaction PIN</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+                </div>
+                <form id="pin-form" class="stack-form" novalidate>
+                  <label class="field">
+                    <span>Current PIN</span>
+                    <input type="password" id="current-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                  </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>New PIN</span>
+                      <input type="password" id="new-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                    </label>
+                    <label class="field">
+                      <span>Confirm new PIN</span>
+                      <input type="password" id="confirm-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
+                    </label>
+                  </div>
+                  <p class="form-hint">Your PIN is hashed before it is stored in localStorage. Wallets lock after 5 minutes of inactivity.</p>
+                  <p class="form-error" id="pin-error" role="alert" hidden></p>
+                  <div class="settings-footer-actions">
+                    <button class="btn btn-dark" type="submit">Update PIN</button>
+                    <button class="btn btn-soft btn-small" type="button" id="lock-wallet-now-btn">Lock wallet now</button>
+                  </div>
+                </form>
+              </section>
+              <section class="panel settings-card referral-card" id="referral-card">
+                <div class="panel-heading compact"><div><span class="panel-kicker">Invite your people</span><h2>Referral &amp; invites</h2></div><span class="settings-icon"><svg class="icon"><use href="#icon-user"></use></svg></span></div>
+                <p class="form-hint">Share your personal invite link with friends.</p>
+                <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
+                <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
+              </section>
+            </div>
+
+            <div class="settings-footer">
+              <p><svg class="icon"><use href="#icon-shield"></use></svg> <span id="backend-status-text">Backend: connecting to monte-wallet-api.onrender.com...</span></p>
+              <div class="settings-footer-actions">
+                <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="open-delete-account-btn">
+                  <svg class="icon"><use href="#icon-trash"></use></svg> Delete account permanently
+                </button>
+                <button class="btn btn-outline btn-small" type="button" data-logout>
+                  <svg class="icon"><use href="#icon-logout"></use></svg> Log out
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- SETTINGS -->
+          <section class="view" id="view-settings" hidden>
+            <div class="view-intro">
+              <div>
+                <span class="kicker">Make it work for you</span>
+                <h2>Wallet &amp; payment settings</h2>
+                <p>Manage your wallet preferences and M-Pesa payment method.</p>
+              </div>
+            </div>
+            <div class="settings-grid">
               <section class="panel settings-card" id="preferences-card">
                 <div class="panel-heading compact">
                   <div>
@@ -767,37 +831,6 @@
                   <button class="btn btn-dark" type="submit">Save settings</button>
                 </form>
               </section>
-              <section class="panel settings-card" id="security-card">
-                <div class="panel-heading compact">
-                  <div>
-                    <span class="panel-kicker">Keep it private</span>
-                    <h2>Transaction PIN</h2>
-                  </div>
-                  <span class="settings-icon"><svg class="icon"><use href="#icon-lock"></use></svg></span>
-                </div>
-                <form id="pin-form" class="stack-form" novalidate>
-                  <label class="field">
-                    <span>Current PIN</span>
-                    <input type="password" id="current-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
-                  </label>
-                  <div class="field-row">
-                    <label class="field">
-                      <span>New PIN</span>
-                      <input type="password" id="new-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
-                    </label>
-                    <label class="field">
-                      <span>Confirm new PIN</span>
-                      <input type="password" id="confirm-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
-                    </label>
-                  </div>
-                  <p class="form-hint">Your PIN is hashed before it is stored in localStorage. Wallets lock after 5 minutes of inactivity.</p>
-                  <p class="form-error" id="pin-error" role="alert" hidden></p>
-                  <div class="settings-footer-actions">
-                    <button class="btn btn-dark" type="submit">Update PIN</button>
-                    <button class="btn btn-soft btn-small" type="button" id="lock-wallet-now-btn">Lock wallet now</button>
-                  </div>
-                </form>
-              </section>
               <section class="panel settings-card methods-card" id="methods-card">
                 <div class="panel-heading compact">
                   <div>
@@ -810,26 +843,9 @@
                 </div>
                 <div class="method-list" id="methods-list"></div>
               </section>
-              <section class="panel settings-card referral-card" id="referral-card">
-                <div class="panel-heading compact"><div><span class="panel-kicker">Invite your people</span><h2>Referral &amp; invites</h2></div><span class="settings-icon"><svg class="icon"><use href="#icon-user"></use></svg></span></div>
-                <p class="form-hint">Share your personal invite link with friends.</p>
-                <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
-                <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
-              </section>
-            </div>
-
-            <div class="settings-footer">
-              <p><svg class="icon"><use href="#icon-shield"></use></svg> <span id="backend-status-text">Backend: connecting to monte-wallet-api.onrender.com...</span></p>
-              <div class="settings-footer-actions">
-                <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="open-delete-account-btn">
-                  <svg class="icon"><use href="#icon-trash"></use></svg> Delete account permanently
-                </button>
-                <button class="btn btn-outline btn-small" type="button" data-logout>
-                  <svg class="icon"><use href="#icon-logout"></use></svg> Log out
-                </button>
-              </div>
             </div>
           </section>
+
         </main>
       </div>
     </div>

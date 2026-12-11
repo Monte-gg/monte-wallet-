@@ -2016,9 +2016,8 @@
     ) || null;
   }
 
-  function handleReceiptContainerClick(event) {
-    const button = event.target.closest("[data-receipt-action]");
-    if (!button || !event.currentTarget.contains(button)) return;
+  function handleReceiptActionClick(button) {
+    if (!button) return;
     const transaction = findReceiptTransaction(button.dataset.receiptKey);
     if (!transaction) {
       showToast("Receipt unavailable", "Refresh the receipts list and try again.", "error");
@@ -2026,17 +2025,6 @@
     }
     if (button.dataset.receiptAction === "preview") openReceipt(transaction.id || transaction.reference);
     else if (button.dataset.receiptAction === "download") downloadReceiptById(transaction.id || transaction.reference);
-  }
-
-  function handleReceiptsViewClick(event) {
-    const trigger = event.target.closest("[data-receipt-filter], [data-receipt-action]");
-    if (!trigger || !event.currentTarget.contains(trigger)) return;
-    if (trigger.matches("[data-receipt-filter]")) {
-      state.receiptsFilter = trigger.dataset.receiptFilter || "all";
-      renderReceipts();
-      return;
-    }
-    handleReceiptContainerClick(event);
   }
 
   /* ---------- 12. Settings ---------- */
@@ -2872,7 +2860,6 @@
       state.receiptsQuery = event.target.value || "";
       renderReceipts();
     });
-    $("#view-receipts")?.addEventListener("click", handleReceiptsViewClick);
 
     // Auth tabs.
     $$(".auth-tab").forEach((tab) => {
@@ -2972,6 +2959,19 @@
     if (activityAction) {
       if (activityAction.dataset.activityAction === "statement") downloadMonthlyStatement();
       else if (activityAction.dataset.activityAction === "csv") exportActivityCsv();
+      return;
+    }
+
+    const receiptFilterButton = event.target.closest("[data-receipt-filter]");
+    if (receiptFilterButton) {
+      state.receiptsFilter = receiptFilterButton.dataset.receiptFilter || "all";
+      renderReceipts();
+      return;
+    }
+
+    const receiptAction = event.target.closest("[data-receipt-action]");
+    if (receiptAction) {
+      handleReceiptActionClick(receiptAction);
       return;
     }
 

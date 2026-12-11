@@ -1029,12 +1029,18 @@
   }
 
   function init() {
-    initTheme();
-    initCountryPickers();
-    bindStaticEvents();
-    restoreSession();
-    checkBackendHealth();
-    handleGoogleOAuthCallback();
+    // Keep the entry points available even if a secondary widget fails during
+    // startup. In particular, Preview and Log in must not depend on every
+    // dashboard-specific listener binding successfully.
+    try { initTheme(); } catch (error) { console.error("Theme initialization failed:", error); }
+    try { initCountryPickers(); } catch (error) { console.error("Country picker initialization failed:", error); }
+    try { bindStaticEvents(); } catch (error) { console.error("Some wallet controls could not initialize:", error); }
+    try { restoreSession(); } catch (error) {
+      console.error("Wallet session initialization failed:", error);
+      try { showGuest(); } catch (fallbackError) { console.error("Guest fallback failed:", fallbackError); }
+    }
+    try { checkBackendHealth(); } catch (error) { console.error("Backend health check could not start:", error); }
+    try { handleGoogleOAuthCallback(); } catch (error) { console.error("Google sign-in callback failed:", error); }
 
     // Check once a minute in case a bill becomes due while the app is open.
     window.setInterval(() => {
@@ -1190,12 +1196,19 @@
 
     renderTopbar();
 
-    if (view === "profile" || view === "settings") renderSettings();
-    if (view === "activity") renderActivity();
-    if (view === "bills") renderBills();
-    if (view === "savings") renderSavings();
-    if (view === "receipts") renderReceipts();
-    if (view === "overview") renderOverview();
+    const renderView = {
+      profile: renderSettings,
+      settings: renderSettings,
+      activity: renderActivity,
+      bills: renderBills,
+      savings: renderSavings,
+      receipts: renderReceipts,
+      overview: renderOverview
+    }[view];
+    try { renderView?.(); } catch (error) {
+      console.error(`Could not render the ${view} page:`, error);
+      showToast("This section could not load", "Try another section or refresh Monte Wallet.", "error");
+    }
 
     if (options.scroll !== false) {
       $(".app-main")?.scrollTo({ top: 0, behavior: "smooth" });
@@ -1218,16 +1231,21 @@
 
   function renderAll() {
     if (!state.user) return;
-    renderChrome();
-    renderOverview();
-    renderActivity();
-    renderBills();
-    renderSavings();
-    renderReceipts();
-    renderSettings();
-    renderLowBalance();
-    generateWalletNotifications();
-    renderTopbar();
+    const sections = [
+      ["wallet header", renderChrome],
+      ["overview", renderOverview],
+      ["activity", renderActivity],
+      ["bills", renderBills],
+      ["savings", renderSavings],
+      ["receipts", renderReceipts],
+      ["settings", renderSettings],
+      ["balance alert", renderLowBalance],
+      ["notifications", generateWalletNotifications],
+      ["page header", renderTopbar]
+    ];
+    sections.forEach(([name, render]) => {
+      try { render(); } catch (error) { console.error(`Could not render ${name}:`, error); }
+    });
   }
 
   function renderAvatar(el, user) {
@@ -2578,6 +2596,9 @@
   /* ---------- 14. Form handlers ---------- */
 
   function bindStaticEvents() {
+    // Bind delegated navigation and entry actions before any per-form setup so
+    // a missing optional control cannot leave the landing page inert.
+    document.addEventListener("click", handleDelegatedClick);
     const authForm = $("#auth-form");
     const profileForm = $("#profile-form");
     const pinForm = $("#pin-form");
@@ -2730,9 +2751,6 @@
     $("#profile-photo-input")?.addEventListener("change", handlePhotoUpload);
     $("#delete-photo-btn")?.addEventListener("click", handlePhotoDelete);
 
-    $$("[data-open-guest]").forEach((btn) => {
-      btn.addEventListener("click", openGuestDashboard);
-    });
     $("#forgot-pin-link")?.addEventListener("click", openForgotPinDialog);
     $("#forgot-pin-request-form")?.addEventListener("submit", handleForgotPinRequest);
     $("#forgot-pin-reset-form")?.addEventListener("submit", handleForgotPinReset);
@@ -2795,7 +2813,6 @@
     });
 
     // One click listener handles all data-* buttons, including dynamic rows.
-    document.addEventListener("click", handleDelegatedClick);
     ["click", "keydown", "touchstart", "mousemove"].forEach((eventName) => {
       document.addEventListener(eventName, trackWalletActivity, { passive: eventName !== "keydown" });
     });
@@ -2803,6 +2820,9 @@
   }
 
   function handleDelegatedClick(event) {
+    const guestTrigger = event.target.closest("[data-open-guest]");
+    if (guestTrigger) { openGuestDashboard(); return; }
+
     const virtualCardTrigger = event.target.closest("[data-open-virtual-card]");
     if (virtualCardTrigger) { openVirtualCardDialog(); return; }
     const virtualCardCopy = event.target.closest("[data-copy-virtual-card]");
@@ -4114,20 +4134,4 @@
       if (!response.ok && response.status !== 502 && response.status !== 0) {
         withdrawalPolls.delete(reference);
         showToast(
-          "Withdrawal status unavailable",
-          response.data?.error || "Check the withdrawal receipt again later.",
-          "error"
-        );
-        return;
-      }
-
-      window.setTimeout(() => check(count + 1), 3000);
-    };
-
-    await check(attempt);
-  }
-
-  /* ---------- 18. Receive ---------- */
-
-  function handleReceiveSubmit(event) {
-    event.preventDefault();
+          "W

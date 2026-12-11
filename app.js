@@ -266,6 +266,36 @@
     }).format(converted);
   }
 
+  function animateBalanceDisplay(element, targetAmount) {
+    if (!element) return;
+    const target = Number(targetAmount || 0);
+    const previous = Number(element._balanceCurrent ?? element.dataset.balanceValue ?? 0);
+    if (element._balanceFrame) window.cancelAnimationFrame(element._balanceFrame);
+    if (state.privacyHidden || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !Number.isFinite(previous) || previous === target) {
+      element._balanceCurrent = target;
+      element.dataset.balanceValue = String(target);
+      element.textContent = formatMoney(target);
+      return;
+    }
+    const start = performance.now();
+    const duration = 620;
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      const value = previous + (target - previous) * eased;
+      element._balanceCurrent = value;
+      element.textContent = formatMoney(value);
+      if (progress < 1) element._balanceFrame = window.requestAnimationFrame(tick);
+      else {
+        element._balanceFrame = null;
+        element._balanceCurrent = target;
+        element.dataset.balanceValue = String(target);
+        element.textContent = formatMoney(target);
+      }
+    };
+    element._balanceFrame = window.requestAnimationFrame(tick);
+  }
+
   function amountFrom(input, max = 1000000) {
     const raw = String(input.value || "").trim();
     const value = Number(raw);
@@ -1318,7 +1348,10 @@
       (a, b) => new Date(b.date) - new Date(a.date)
     );
 
-    $("#balance-display").textContent = formatMoney(wallet.balance);
+    animateBalanceDisplay($("#balance-display"), wallet.balance);
+    const mpesaMethod = (wallet.methods || []).find((method) => method.type === "mpesa" && method.isDefault) || (wallet.methods || []).find((method) => method.type === "mpesa");
+    const cardPhone = $("#monte-card-phone");
+    if (cardPhone) cardPhone.textContent = mpesaMethod?.detail || "No M-Pesa number saved";
     $("#balance-note").textContent =
       `Bills budget ${formatMoney(wallet.billsBudget)} · Savings ${formatMoney(savings)}`;
     $("#balance-updated").textContent = `Updated ${new Date().toLocaleTimeString("en-KE", {
@@ -1947,15 +1980,20 @@
   async function renderWithdrawalPolicyStatus() {
     const label = $("#daily-withdrawal-status");
     if (!label) return;
-    if (state.isGuest) { label.textContent = "Sign in to check today’s free withdrawal."; return; }
+    const updateLabels = (text) => {
+      label.textContent = text;
+      const cardLabel = $("#monte-card-withdrawal");
+      if (cardLabel) cardLabel.textContent = text;
+    };
+    if (state.isGuest) { updateLabels("Sign in to check today’s free withdrawal."); return; }
     const quote = await apiFetch("/api/prowlpay/withdraw-fee?amount=10", { timeoutMs: 8000 });
     if (quote.ok && quote.data?.ok) {
-      label.textContent = quote.data.freeDailyWithdrawal ? "1st B2C withdrawal today: Free" : "Daily free B2C withdrawal: Used";
+      updateLabels(quote.data.freeDailyWithdrawal ? "1st B2C withdrawal today: Free" : "Daily free B2C withdrawal: Used");
       return;
     }
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const used = (state.user.wallet.transactions || []).some((tx) => tx.type === "withdrawal" && tx.payoutProvider === "prowlpay" && ["PROCESSING", "COMPLETED"].includes(String(tx.status || "").toUpperCase()) && new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(tx.date)) === today);
-    label.textContent = used ? "Daily free B2C withdrawal: Used" : "1st B2C withdrawal today: Free (offline estimate)";
+    updateLabels(used ? "Daily free B2C withdrawal: Used" : "1st B2C withdrawal today: Free (offline estimate)");
   }
 
   function methodLogoSvg(type) {
@@ -2587,6 +2625,34 @@
       if (row && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openTransactionDetail(row.dataset.transactionId); }
     });
     $("#privacy-toggle")?.addEventListener("click", () => { state.privacyHidden = !state.privacyHidden; renderAll(); });
+    const monteCard = $("#monte-card");
+    monteCard?.addEventListener("pointermove", (event) => {
+      if (monteCard.classList.contains("is-flipped")) return;
+      const rect = monteCard.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+      const tilt = event.pointerType === "touch" ? 3 : 7;
+      monteCard.style.setProperty("--tilt-x", `${(0.5 - y) * tilt}deg`);
+      monteCard.style.setProperty("--tilt-y", `${(x - 0.5) * tilt}deg`);
+      monteCard.style.setProperty("--glare-x", `${Math.round(x * 100)}%`);
+      monteCard.style.setProperty("--glare-y", `${Math.round(y * 100)}%`);
+    }, { passive: true });
+    monteCard?.addEventListener("pointerleave", () => {
+      monteCard.style.setProperty("--tilt-x", "0deg");
+      monteCard.style.setProperty("--tilt-y", "0deg");
+      monteCard.style.setProperty("--glare-x", "50%");
+      monteCard.style.setProperty("--glare-y", "35%");
+    }, { passive: true });
+    $$('[data-card-flip]').forEach((button) => button.addEventListener("click", () => {
+      const flipped = !monteCard?.classList.contains("is-flipped");
+      monteCard?.classList.toggle("is-flipped", flipped);
+      $("#monte-card-front")?.setAttribute("aria-hidden", String(flipped));
+      $("#monte-card-back")?.setAttribute("aria-hidden", String(!flipped));
+      if ($("#monte-card-front")) $("#monte-card-front").inert = flipped;
+      if ($("#monte-card-back")) $("#monte-card-back").inert = !flipped;
+      $$('[data-card-flip]').forEach((control) => control.setAttribute("aria-pressed", String(flipped)));
+      window.requestAnimationFrame(() => $(flipped ? "#monte-card-flip-back" : "#monte-card-flip-front")?.focus());
+    }));
     $("#bill-preset")?.addEventListener("change", (event) => applyBillPreset(event.target.value));
     $("#notification-toggle")?.addEventListener("click", () => {
       const popover = $("#notification-popover");
@@ -4726,6 +4792,14 @@
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
       await navigator.clipboard.writeText(text);
+      const shareButton = $("#share-receipt");
+      if (shareButton) {
+        const original = shareButton.dataset.originalText || shareButton.textContent;
+        shareButton.dataset.originalText = original;
+        shareButton.textContent = "✓ Copied!";
+        window.clearTimeout(shareButton._copiedTimer);
+        shareButton._copiedTimer = window.setTimeout(() => { shareButton.textContent = original; }, 2000);
+      }
       showToast("Receipt copied!", "Ready to paste in WhatsApp or email.", "success");
     } catch (error) {
       if (error?.name === "AbortError") return;
@@ -4997,9 +5071,17 @@
     `;
 
     region.appendChild(toast);
+    if (typeof region.showPopover === "function" && region.dataset.popoverShown !== "true") {
+      try { region.showPopover(); region.dataset.popoverShown = "true"; } catch { /* Fall back to the fixed toast layer. */ }
+    }
     window.setTimeout(() => {
       toast.classList.add("is-leaving");
-      window.setTimeout(() => toast.remove(), 200);
+      window.setTimeout(() => {
+        toast.remove();
+        if (!region.children.length && typeof region.hidePopover === "function" && region.dataset.popoverShown === "true") {
+          try { region.hidePopover(); delete region.dataset.popoverShown; } catch { /* The toast is already gone. */ }
+        }
+      }, 200);
     }, duration);
     return toast;
   }

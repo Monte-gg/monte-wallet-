@@ -1902,12 +1902,12 @@
     const query = (state.receiptsQuery || "").trim().toLowerCase();
     let filtered = query
       ? all.filter((tx) =>
-          [tx.reference, tx.title, tx.method, tx.note, TYPE_LABELS[tx.type]]
+          [tx.reference, tx.title, tx.method, tx.note, tx.amount, formatMoney(receiptKes(tx.amount ?? tx.netAmount)), TYPE_LABELS[String(tx.type || "").toLowerCase()]]
             .filter(Boolean)
             .some((field) => String(field).toLowerCase().includes(query))
         )
       : all;
-    if (state.receiptsFilter !== "all") filtered = filtered.filter((tx) => tx.type === state.receiptsFilter || (state.receiptsFilter === "savings" && tx.type === "budget"));
+    if (state.receiptsFilter !== "all") filtered = filtered.filter((tx) => receiptMatchesFilter(tx, state.receiptsFilter));
     $$('[data-receipt-filter]').forEach((button) => button.classList.toggle("is-active", button.dataset.receiptFilter === state.receiptsFilter));
 
     if (countHeading) {
@@ -1939,21 +1939,21 @@
           <article class="receipt-card">
             <div class="receipt-card-top">
               <div class="receipt-card-summary">
-                <div class="receipt-card-title">${escapeHtml(tx.title)}</div>
-                <span class="receipt-card-ref" title="${escapeHtml(tx.reference)}">${escapeHtml(tx.reference)}</span>
+                <div class="receipt-card-title">${escapeHtml(tx.title || TYPE_LABELS[String(tx.type || "").toLowerCase()] || "Wallet transaction")}</div>
+                <span class="receipt-card-ref" title="${escapeHtml(tx.reference || tx.id || "-")}">${escapeHtml(tx.reference || tx.id || "-")}</span>
               </div>
-              <span class="receipt-card-amount ${amountClass}">${sign}${formatMoney(tx.amount)}</span>
+              <span class="receipt-card-amount ${amountClass}">${sign}${formatMoney(receiptKes(tx.amount ?? tx.netAmount))}</span>
             </div>
             <div class="receipt-card-meta">
-              <span>${escapeHtml(formatDateTime(tx.date))}</span>
-              <span>${escapeHtml(tx.method || "Monte Wallet")}</span>
+              <span>${escapeHtml(formatDateTime(tx.date || tx.createdAt || new Date().toISOString()))}</span>
+              <span>${escapeHtml(tx.method ?? "M-Pesa")}</span>
               <span>${escapeHtml(tx.status || "Completed")}</span>
             </div>
             <div class="receipt-card-actions">
-              <button class="btn btn-soft btn-small" type="button" data-open-receipt="${escapeHtml(tx.id)}">
+                <button class="btn btn-soft btn-small" type="button" data-receipt-action="preview" data-receipt-key="${escapeHtml(tx.id || tx.reference)}">
                 ${icon("eye")} Preview
               </button>
-              <button class="btn btn-dark btn-small" type="button" data-receipt-pdf="${escapeHtml(tx.id)}">
+              <button class="btn btn-dark btn-small" type="button" data-receipt-action="download" data-receipt-key="${escapeHtml(tx.id || tx.reference)}">
                 ${icon("download")} Download PDF
               </button>
             </div>
@@ -1961,6 +1961,35 @@
         `;
       })
       .join("");
+  }
+
+  function receiptMatchesFilter(transaction, filter) {
+    const search = `${transaction?.type || ""} ${transaction?.category || ""} ${transaction?.title || ""} ${transaction?.method || ""}`.toLowerCase();
+    if (filter === "deposit") return /deposit|stk|top.?up/.test(search);
+    if (filter === "withdrawal") return /withdraw|b2c|payout/.test(search);
+    if (filter === "bill") return /bill|budget/.test(search);
+    if (filter === "savings") return /saving|goal/.test(search);
+    return true;
+  }
+
+  function findReceiptTransaction(identifier) {
+    const key = String(identifier ?? "");
+    if (!key || !state.user?.wallet) return null;
+    return (state.user.wallet.transactions || []).find((item) =>
+      String(item?.id ?? "") === key || String(item?.reference ?? "") === key
+    ) || null;
+  }
+
+  function handleReceiptContainerClick(event) {
+    const button = event.target.closest("[data-receipt-action]");
+    if (!button || !event.currentTarget.contains(button)) return;
+    const transaction = findReceiptTransaction(button.dataset.receiptKey);
+    if (!transaction) {
+      showToast("Receipt unavailable", "Refresh the receipts list and try again.", "error");
+      return;
+    }
+    if (button.dataset.receiptAction === "preview") openReceipt(transaction.id || transaction.reference);
+    else if (button.dataset.receiptAction === "download") downloadReceiptById(transaction.id || transaction.reference);
   }
 
   /* ---------- 12. Settings ---------- */
@@ -2670,6 +2699,10 @@
       setVirtualCardFace(false);
       renderVirtualCard();
     });
+    $("#virtual-card-dialog")?.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      $("#virtual-card-dialog")?.close();
+    });
     $("#virtual-card-pin-dialog")?.addEventListener("close", () => {
       $("#virtual-card-pin-form")?.reset();
       clearFormError("virtual-card-pin-error");
@@ -2794,17 +2827,7 @@
       state.receiptsQuery = event.target.value || "";
       renderReceipts();
     });
-    $$('[data-receipt-filter]').forEach((button) => button.addEventListener("click", () => {
-      state.receiptsFilter = button.dataset.receiptFilter || "all";
-      renderReceipts();
-    }));
-
-    document.addEventListener("click", (event) => {
-      const pdfBtn = event.target.closest("[data-receipt-pdf]");
-      if (pdfBtn) {
-        downloadReceiptById(pdfBtn.dataset.receiptPdf);
-      }
-    });
+    $("#receipts-list")?.addEventListener("click", handleReceiptContainerClick);
 
     // Auth tabs.
     $$(".auth-tab").forEach((tab) => {
@@ -2896,6 +2919,13 @@
     if (filterButton) {
       state.activityFilter = filterButton.dataset.activityFilter;
       renderActivity();
+      return;
+    }
+
+    const receiptFilterButton = event.target.closest("[data-receipt-filter]");
+    if (receiptFilterButton) {
+      state.receiptsFilter = receiptFilterButton.dataset.receiptFilter || "all";
+      renderReceipts();
       return;
     }
 
@@ -4772,18 +4802,29 @@
 
   /* ---------- 23. Receipts ---------- */
 
-  function openReceipt(transactionId) {
-    const transaction = state.user.wallet.transactions.find(
-      (item) => item.id === transactionId
-    );
-    if (!transaction) return;
-    const autoSave = transaction.type === "deposit" && transaction.prowlpayReference
-      ? state.user.wallet.transactions.find((item) => item.autoSaveDepositReference === transaction.prowlpayReference)
-      : null;
-    const autoSaveAmount = Number(transaction.autoSaveAmount ?? autoSave?.amount ?? 0);
-    const autoSavePercent = Number(transaction.autoSavePercent ?? autoSave?.autoSavePercent ?? 0);
+  function receiptKes(value, fallback = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+  }
 
-    state.selectedReceiptId = transaction.id;
+  function openReceipt(transactionId) {
+    const transaction = findReceiptTransaction(transactionId);
+    if (!transaction) return;
+    const transactions = state.user?.wallet?.transactions || [];
+    const type = String(transaction.type || "").toLowerCase();
+    const amount = receiptKes(transaction.amount ?? transaction.netAmount);
+    const fee = receiptKes(transaction.fee ?? transaction.serviceFee);
+    const autoSave = (type.includes("deposit") || type === "stk" || type.includes("topup")) && transaction.prowlpayReference
+      ? transactions.find((item) => item.autoSaveDepositReference === transaction.prowlpayReference)
+      : null;
+    const autoSaveAmount = receiptKes(transaction.autoSaved ?? transaction.autoSaveAmount ?? autoSave?.amount);
+    const autoSavePercent = receiptKes(transaction.autoSavePercent ?? autoSave?.autoSavePercent);
+    const netAmount = receiptKes(transaction.netAmount, amount);
+    const total = receiptKes(transaction.totalDeducted ?? transaction.totalCharged, transaction.direction === "out" ? amount + fee : amount);
+    const title = transaction.title || TYPE_LABELS[type] || "Wallet transaction";
+    const reference = transaction.reference || transaction.id || "-";
+
+    state.selectedReceiptId = transaction.id || transaction.reference;
     const direction = transaction.direction || "internal";
     const sign = direction === "in" ? "+" : direction === "out" ? "−" : "";
 
@@ -4793,44 +4834,33 @@
       transaction.status || "Completed"
     )}</span></div>
       <div class="receipt-amount">
-        <p>${escapeHtml(TYPE_LABELS[transaction.type] || "Wallet transaction")}</p>
-        <strong>${sign}${formatMoney(transaction.amount)}</strong>
+        <p>${escapeHtml(TYPE_LABELS[type] || title)}</p>
+        <strong>${sign}${formatMoney(amount)}</strong>
       </div>
       <div class="receipt-details">
         <div class="receipt-line"><span>Description</span><strong>${escapeHtml(
-          transaction.title
+          title
         )}</strong></div>
         <div class="receipt-line"><span>Reference</span><strong>${escapeHtml(
-          transaction.reference
+          reference
         )}</strong></div>
         <div class="receipt-line"><span>Date</span><strong>${escapeHtml(
-          formatDateTime(transaction.date)
+          formatDateTime(transaction.date || transaction.createdAt || new Date().toISOString())
         )}</strong></div>
         <div class="receipt-line"><span>Payment method</span><strong>${escapeHtml(
-          transaction.method || "Monte Wallet"
+          transaction.method ?? "M-Pesa"
         )}</strong></div>
-        ${
-          Number.isFinite(Number(transaction.serviceFee))
-            ? `<div class="receipt-line"><span>Service fee</span><strong>${escapeHtml(
-                formatMoney(transaction.serviceFee)
-              )}</strong></div>`
-            : ""
-        }
-        ${
-          Number.isFinite(Number(transaction.totalCharged))
-            ? `<div class="receipt-line"><span>Total deducted</span><strong>${escapeHtml(
-                formatMoney(transaction.totalCharged)
-              )}</strong></div>`
-            : ""
-        }
-        ${transaction.type === "deposit" ? `<div class="receipt-line"><span>Auto-Saved (${autoSavePercent}%)</span><strong>${escapeHtml(formatMoney(autoSaveAmount))}</strong></div><div class="receipt-line"><span>Available from deposit</span><strong>${escapeHtml(formatMoney(Math.max(0, Number(transaction.amount || 0) - autoSaveAmount)))}</strong></div>` : ""}
+        <div class="receipt-line"><span>Service fee</span><strong>${escapeHtml(formatMoney(fee))}</strong></div>
+        <div class="receipt-line"><span>${transaction.direction === "out" ? "Total deducted" : "Total charged"}</span><strong>${escapeHtml(formatMoney(total))}</strong></div>
+        <div class="receipt-line"><span>Net amount</span><strong>${escapeHtml(formatMoney(netAmount))}</strong></div>
+        ${(type.includes("deposit") || type === "stk" || type.includes("topup")) ? `<div class="receipt-line"><span>Auto-Saved (${autoSavePercent}%)</span><strong>${escapeHtml(formatMoney(autoSaveAmount))}</strong></div><div class="receipt-line"><span>Available from deposit</span><strong>${escapeHtml(formatMoney(Math.max(0, amount - autoSaveAmount)))}</strong></div>` : ""}
         <div class="receipt-line"><span>Account</span><strong>${escapeHtml(
-          state.user.fullName
-        )}<br />${escapeHtml(state.user.email)}</strong></div>
+          state.user?.fullName || "Wallet holder"
+        )}<br />${escapeHtml(state.user?.email || "")}</strong></div>
         ${
-          transaction.note
+          transaction.note ?? ""
             ? `<div class="receipt-line"><span>Note</span><strong>${escapeHtml(
-                transaction.note
+                transaction.note ?? ""
               )}</strong></div>`
             : ""
         }
@@ -4845,18 +4875,19 @@
   }
 
   async function shareCurrentReceipt() {
-    const tx = state.user?.wallet?.transactions?.find((item) => item.id === state.selectedReceiptId);
+    const tx = findReceiptTransaction(state.selectedReceiptId);
     if (!tx) return;
-    const fee = Number(tx.serviceFee || 0);
-    const total = Number(tx.totalDeducted ?? tx.totalCharged ?? (tx.direction === "out" ? Number(tx.amount || 0) + fee : tx.amount || 0));
+    const amount = receiptKes(tx.amount ?? tx.netAmount);
+    const fee = receiptKes(tx.fee ?? tx.serviceFee);
+    const total = receiptKes(tx.totalDeducted ?? tx.totalCharged, tx.direction === "out" ? amount + fee : amount);
     const text = [
       "MONTE WALLET RECEIPT",
-      tx.title || TYPE_LABELS[tx.type] || "Transaction",
-      `Amount: ${formatMoney(tx.amount)}`,
+      tx.title || TYPE_LABELS[String(tx.type || "").toLowerCase()] || "Transaction",
+      `Amount: ${formatMoney(amount)}`,
       `Service fee: ${formatMoney(fee)}`,
       `${tx.direction === "out" ? "Total deducted" : "Total charged"}: ${formatMoney(total)}`,
       `Status: ${tx.status || "Completed"}`,
-      `Date: ${formatDateTime(tx.date)}`,
+      `Date: ${formatDateTime(tx.date || tx.createdAt || new Date().toISOString())}`,
       `Reference: ${tx.reference || "-"}`
     ].join("\n");
     try {
@@ -5114,10 +5145,22 @@
       .replace(/\)/g, "\\)");
   }
 
-  function buildReceiptPdfBlob(transaction, user) {
+  function buildReceiptPdfBlob(transaction = {}, user = {}) {
+    transaction = transaction || {};
+    user = user || {};
+    const transactionType = String(transaction.type || "").toLowerCase();
     const direction = transaction.direction || "internal";
     const sign = direction === "in" ? "+" : direction === "out" ? "-" : "";
-    const amountText = `${sign}${formatMoney(transaction.amount)}`;
+    const amount = receiptKes(transaction.amount ?? transaction.netAmount);
+    const fee = receiptKes(transaction.fee ?? transaction.serviceFee);
+    let autoSaved = receiptKes(transaction.autoSaved ?? transaction.autoSaveAmount);
+    const totalDeducted = receiptKes(transaction.totalDeducted ?? transaction.totalCharged, direction === "out" ? amount + fee : amount);
+    const title = transaction.title || TYPE_LABELS[transactionType] || "Wallet transaction";
+    const reference = transaction.reference || transaction.id || "-";
+    const paymentMethod = transaction.method ?? "M-Pesa";
+    const note = transaction.note ?? "";
+    const transactionDate = transaction.date || transaction.createdAt || new Date().toISOString();
+    const amountText = `${sign}${formatMoney(amount)}`;
 
     const ops = [];
     // Dark green header banner
@@ -5129,7 +5172,7 @@
     ops.push("BT /F1 11 Tf 0.85 0.95 0.88 rg 48 774 Td (OFFICIAL TRANSACTION RECEIPT) Tj ET");
     ops.push(
       `BT /F2 11 Tf 0.79 0.95 0.42 rg 420 796 Td (${sanitizePdfText(
-        (transaction.status || "COMPLETED").toUpperCase()
+        String(transaction.status || "COMPLETED").toUpperCase()
       )}) Tj ET`
     );
 
@@ -5138,33 +5181,34 @@
     ops.push("0.82 0.88 0.85 RG 1 w 48 636 499 76 re S");
     ops.push(
       `BT /F1 10 Tf 0.35 0.45 0.41 rg 66 690 Td (${sanitizePdfText(
-        TYPE_LABELS[transaction.type] || "Wallet transaction"
+        TYPE_LABELS[transactionType] || "Wallet transaction"
       )}) Tj ET`
     );
     ops.push(`BT /F2 24 Tf 0.07 0.14 0.12 rg 66 656 Td (${sanitizePdfText(amountText)}) Tj ET`);
 
     // Details rows
-    const autoSave = transaction.type === "deposit" && transaction.prowlpayReference
-      ? (user.wallet.transactions || []).find((item) => item.autoSaveDepositReference === transaction.prowlpayReference)
+    const autoSave = (transactionType.includes("deposit") || transactionType === "stk" || transactionType.includes("topup")) && transaction.prowlpayReference
+      ? (user.wallet?.transactions || []).find((item) => item.autoSaveDepositReference === transaction.prowlpayReference)
       : null;
+    autoSaved = receiptKes(transaction.autoSaved ?? transaction.autoSaveAmount ?? autoSave?.amount);
+    const netAmount = receiptKes(transaction.netAmount, amount);
     const rows = [
-      ["Description", transaction.title || "-"],
-      ["Reference", transaction.reference || "-"],
-      ["Date & Time", formatDateTime(transaction.date)],
-      ["Payment Method", transaction.method || "Monte Wallet"],
+      ["Description", title],
+      ["Reference", reference],
+      ["Date & Time", formatDateTime(transactionDate)],
+      ["Payment Method", paymentMethod],
       ["Status", transaction.status || "Completed"],
       ["Account Holder", user.fullName || "-"],
       ["Email", user.email || "-"],
       ["Phone", user.phone || "-"],
       ["Country", user.country || "Kenya"],
-      ...(Number.isFinite(Number(transaction.serviceFee))
-        ? [["Service Fee", formatMoney(transaction.serviceFee)]]
+      ["Service Fee", formatMoney(fee)],
+      [direction === "out" ? "Total Deducted" : "Total Charged", formatMoney(totalDeducted)],
+      ["Net Amount", formatMoney(netAmount)],
+      ...((transactionType.includes("deposit") || transactionType === "stk" || transactionType.includes("topup"))
+        ? [[`Auto-Saved (${receiptKes(transaction.autoSavePercent ?? autoSave?.autoSavePercent)}%)`, formatMoney(receiptKes(transaction.autoSaved ?? transaction.autoSaveAmount ?? autoSave?.amount))], ["Available from Deposit", formatMoney(Math.max(0, amount - autoSaved))]]
         : []),
-      ...(Number.isFinite(Number(transaction.totalCharged))
-        ? [["Total Deducted", formatMoney(transaction.totalCharged)]]
-        : []),
-      ...(transaction.type === "deposit" ? [[`Auto-Saved (${Number(transaction.autoSavePercent ?? autoSave?.autoSavePercent ?? 0)}%)`, formatMoney(Number(transaction.autoSaveAmount ?? autoSave?.amount ?? 0))], ["Available from Deposit", formatMoney(Math.max(0, Number(transaction.amount || 0) - Number(transaction.autoSaveAmount ?? autoSave?.amount ?? 0)))]] : []),
-      ["Note", transaction.note || "-"]
+      ["Note", note || "-"]
     ];
 
     let y = 594;
@@ -5322,21 +5366,26 @@
 
   function downloadReceiptById(transactionId) {
     if (!state.user) return;
-    const transaction = state.user.wallet.transactions.find(
-      (item) => item.id === transactionId
-    );
-    if (!transaction) return;
-
-    const blob = buildReceiptPdfBlob(transaction, state.user);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `monte-receipt-${transaction.reference}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("PDF receipt downloaded", `Saved monte-receipt-${transaction.reference}.pdf`, "success");
+    const transaction = findReceiptTransaction(transactionId);
+    if (!transaction) { showToast("Receipt unavailable", "Refresh the receipts list and try again.", "error"); return; }
+    let url = "";
+    try {
+      const blob = buildReceiptPdfBlob(transaction, state.user);
+      url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const reference = String(transaction.reference || transaction.id || "transaction").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);
+      link.download = `monte-receipt-${reference}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("PDF receipt downloaded", `Saved monte-receipt-${reference}.pdf`, "success");
+    } catch (error) {
+      if (url) URL.revokeObjectURL(url);
+      console.error("Receipt PDF export failed:", error);
+      showToast("Receipt could not be downloaded", "Please try again.", "error");
+    }
   }
 
   function downloadReceipt() {

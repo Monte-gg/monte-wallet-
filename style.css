@@ -5839,6 +5839,10 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .login-history-heading time { color: var(--muted); font-size: 10px; text-align: right; }
 .login-history-device { color: var(--ink); font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
 
+/* Give the virtual-card title a little breathing room before the preview. */
+.virtual-card-dialog #virtual-card-title { margin-bottom: 16px; }
+.virtual-card-dialog .virtual-card-shell { margin-top: 12px; }
+
 @media (max-width: 760px) {
   .balance-card-inner { min-height: 295px; }
   .balance-back-details > div { gap: 8px; }

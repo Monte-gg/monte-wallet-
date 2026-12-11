@@ -1543,9 +1543,9 @@
         return `
           <article class="receipt-card">
             <div class="receipt-card-top">
-              <div>
+              <div class="receipt-card-summary">
                 <div class="receipt-card-title">${escapeHtml(tx.title)}</div>
-                <span class="receipt-card-ref">${escapeHtml(tx.reference)}</span>
+                <span class="receipt-card-ref" title="${escapeHtml(tx.reference)}">${escapeHtml(tx.reference)}</span>
               </div>
               <span class="receipt-card-amount ${amountClass}">${sign}${formatMoney(tx.amount)}</span>
             </div>
@@ -2023,6 +2023,7 @@
     $("#bill-form").reset();
     clearFormError("bill-error");
     $("#bill-id").value = "";
+    setBillDueDay("");
 
     if (billId) {
       const bill = state.user.wallet.bills.find((item) => item.id === billId);
@@ -2032,13 +2033,25 @@
       $("#bill-id").value = bill.id;
       $("#bill-name").value = bill.name;
       $("#bill-amount").value = bill.amount;
-      $("#bill-due-day").value = bill.dueDay;
+      setBillDueDay(bill.dueDay);
     } else {
       $("#bill-dialog-title").textContent = "Add a recurring bill";
       $("#bill-submit").textContent = "Save bill";
     }
 
     openDialog("bill-dialog");
+  }
+
+  function setBillDueDay(rawDay) {
+    const day = Number(rawDay);
+    const selected = Number.isInteger(day) && day >= 1 && day <= 31 ? String(day) : "";
+    const value = $("#bill-due-day");
+    if (value) value.value = selected;
+    const label = $("#bill-due-day-label");
+    if (label) label.textContent = selected || "None";
+    $$("[data-bill-day]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.billDay === selected));
+    });
   }
 
   function openGoalDialog() {
@@ -2230,9 +2243,15 @@
       return;
     }
 
-    const receiptButton = event.target.closest("[data-receipt]");
+    const receiptButton = event.target.closest("[data-open-receipt], [data-receipt]");
     if (receiptButton) {
-      openReceipt(receiptButton.dataset.receipt);
+      openReceipt(receiptButton.dataset.openReceipt || receiptButton.dataset.receipt);
+      return;
+    }
+
+    const billDayButton = event.target.closest("[data-bill-day]");
+    if (billDayButton) {
+      setBillDueDay(billDayButton.dataset.billDay);
       return;
     }
 
@@ -4117,4 +4136,5 @@
     }, 3600);
   }
 })();
+
 

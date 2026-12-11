@@ -1173,11 +1173,44 @@
       </label>
 
       <label class="field">
-        <span>Due day of the month</span>
-        <input type="number" id="bill-due-day" min="1" max="31" step="1" placeholder="e.g. 25" required />
+        <span>Choose due day of the month</span>
+        <input type="hidden" id="bill-due-day" value="" />
+        <div class="bill-day-picker" id="bill-day-picker" role="group" aria-label="Choose a monthly due day">
+          <button type="button" class="bill-day-option" data-bill-day="1" aria-pressed="false">1</button>
+          <button type="button" class="bill-day-option" data-bill-day="2" aria-pressed="false">2</button>
+          <button type="button" class="bill-day-option" data-bill-day="3" aria-pressed="false">3</button>
+          <button type="button" class="bill-day-option" data-bill-day="4" aria-pressed="false">4</button>
+          <button type="button" class="bill-day-option" data-bill-day="5" aria-pressed="false">5</button>
+          <button type="button" class="bill-day-option" data-bill-day="6" aria-pressed="false">6</button>
+          <button type="button" class="bill-day-option" data-bill-day="7" aria-pressed="false">7</button>
+          <button type="button" class="bill-day-option" data-bill-day="8" aria-pressed="false">8</button>
+          <button type="button" class="bill-day-option" data-bill-day="9" aria-pressed="false">9</button>
+          <button type="button" class="bill-day-option" data-bill-day="10" aria-pressed="false">10</button>
+          <button type="button" class="bill-day-option" data-bill-day="11" aria-pressed="false">11</button>
+          <button type="button" class="bill-day-option" data-bill-day="12" aria-pressed="false">12</button>
+          <button type="button" class="bill-day-option" data-bill-day="13" aria-pressed="false">13</button>
+          <button type="button" class="bill-day-option" data-bill-day="14" aria-pressed="false">14</button>
+          <button type="button" class="bill-day-option" data-bill-day="15" aria-pressed="false">15</button>
+          <button type="button" class="bill-day-option" data-bill-day="16" aria-pressed="false">16</button>
+          <button type="button" class="bill-day-option" data-bill-day="17" aria-pressed="false">17</button>
+          <button type="button" class="bill-day-option" data-bill-day="18" aria-pressed="false">18</button>
+          <button type="button" class="bill-day-option" data-bill-day="19" aria-pressed="false">19</button>
+          <button type="button" class="bill-day-option" data-bill-day="20" aria-pressed="false">20</button>
+          <button type="button" class="bill-day-option" data-bill-day="21" aria-pressed="false">21</button>
+          <button type="button" class="bill-day-option" data-bill-day="22" aria-pressed="false">22</button>
+          <button type="button" class="bill-day-option" data-bill-day="23" aria-pressed="false">23</button>
+          <button type="button" class="bill-day-option" data-bill-day="24" aria-pressed="false">24</button>
+          <button type="button" class="bill-day-option" data-bill-day="25" aria-pressed="false">25</button>
+          <button type="button" class="bill-day-option" data-bill-day="26" aria-pressed="false">26</button>
+          <button type="button" class="bill-day-option" data-bill-day="27" aria-pressed="false">27</button>
+          <button type="button" class="bill-day-option" data-bill-day="28" aria-pressed="false">28</button>
+          <button type="button" class="bill-day-option" data-bill-day="29" aria-pressed="false">29</button>
+          <button type="button" class="bill-day-option" data-bill-day="30" aria-pressed="false">30</button>
+          <button type="button" class="bill-day-option" data-bill-day="31" aria-pressed="false">31</button>
+        </div>
       </label>
 
-      <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month.</p>
+      <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month. Selected day: <strong id="bill-due-day-label">None</strong></p>
       <p class="form-error" id="bill-error" role="alert" hidden></p>
 
       <div class="dialog-actions">
@@ -1386,4 +1419,5 @@
   <script src="app.js" defer></script>
 </body>
 </html>
+
 

@@ -5521,13 +5521,11 @@ html[data-theme="dark"] .mpesa-fee-card {
 :is(.panel, .summary-card, .bills-budget-card, .goal-card, .receipt-card, .savings-summary, .mini-panel, .method-row, .transaction-row, .bill-row, .notification-popover) {
   border-top: 1px solid rgb(255 255 255 / 34%);
   box-shadow: 0 1px 2px rgb(6 28 21 / 7%), 0 9px 22px rgb(6 28 21 / 6%), inset 0 1px 0 rgb(255 255 255 / 20%);
-  transform-style: preserve-3d;
   transition: transform 220ms cubic-bezier(.2,.75,.25,1), box-shadow 220ms ease;
 }
 
 button {
   transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-  transform-style: preserve-3d;
 }
 
 button:not(:disabled):active { transform: translateY(2px) scale(.99); }
@@ -5537,10 +5535,10 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 
 @media (hover: hover) and (pointer: fine) {
   :is(.panel, .summary-card, .bills-budget-card, .goal-card, .receipt-card, .mini-panel, .method-row, .transaction-row, .bill-row):hover {
-    transform: translateY(-2px) translateZ(5px);
+    transform: translateY(-2px);
     box-shadow: 0 3px 5px rgb(6 28 21 / 8%), 0 15px 30px rgb(6 28 21 / 9%), inset 0 1px 0 rgb(255 255 255 / 24%);
   }
-  .nav-item:not(.is-active):hover { transform: translateX(3px) translateZ(3px); }
+  .nav-item:not(.is-active):hover { transform: translateX(3px); }
   button:not(:disabled):hover { transform: translateY(-1px); }
 }
 
@@ -5635,18 +5633,17 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 
 /* Raised vault rails and badges on Savings. */
 .goal-card { box-shadow: 0 15px 32px rgb(6 28 21 / 9%), inset 0 1px 0 rgb(255 255 255 / 42%); }
-.goal-progress { box-shadow: inset 0 2px 4px rgb(0 0 0 / 12%); transform: translateZ(5px); }
+.goal-progress { box-shadow: inset 0 2px 4px rgb(0 0 0 / 12%); }
 .goal-progress span { box-shadow: 0 0 12px rgb(51 175 120 / 36%), inset 0 1px 0 rgb(255 255 255 / 45%); }
-.milestone-badge { box-shadow: 0 2px 5px rgb(6 28 21 / 10%), inset 0 1px 0 rgb(255 255 255 / 70%); transform: translateZ(8px); }
+.milestone-badge { box-shadow: 0 2px 5px rgb(6 28 21 / 10%), inset 0 1px 0 rgb(255 255 255 / 70%); }
 
 /* Modal surfaces enter and leave in perspective. */
 .dialog {
-  transform-style: preserve-3d;
   border-top: 1px solid rgb(255 255 255 / 36%);
   box-shadow: 0 34px 80px rgb(0 0 0 / 34%), 0 10px 28px rgb(0 0 0 / 18%), inset 0 1px 0 rgb(255 255 255 / 46%);
   transition: opacity 240ms ease, transform 320ms cubic-bezier(.2,.8,.2,1), display 320ms allow-discrete, overlay 320ms allow-discrete;
 }
-.dialog[open] { animation: none; transform: perspective(1200px) rotateX(0deg) translateY(0) scale(1); opacity: 1; }
+.dialog[open] { animation: none; transform: translateY(0) scale(1); opacity: 1; }
 @starting-style {
   .dialog[open] { transform: perspective(1200px) rotateX(-8deg) translateY(16px) scale(.975); opacity: 0; }
 }
@@ -5715,7 +5712,7 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .mpesa-live-features span { color: var(--muted); font-size: 10px; }
 .mpesa-live-features strong { text-align: right; overflow-wrap: anywhere; }
 .view-actions-only { justify-content: flex-end; margin-bottom: 14px; }
-.dialog:not([open]) { transform: perspective(1200px) rotateX(-8deg) translateY(16px) scale(.975); opacity: 0; }
+.dialog:not([open]) { transform: translateY(16px) scale(.975); opacity: 0; }
 .field input:focus, .field select:focus { box-shadow: 0 0 0 3px rgb(43 165 113 / 13%), inset 0 1px 2px rgb(6 28 21 / 4%); }
 .field input[type="password"] { border-top-color: rgb(255 255 255 / 76%); box-shadow: inset 0 2px 4px rgb(6 28 21 / 5%); }
 

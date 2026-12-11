@@ -1221,4 +1221,418 @@
       <svg class="icon"><use href="#icon-close"></use></svg>
     </button>
     <span class="dialog-icon green"><svg class="icon"><use href="#icon-plus"></use></svg></span>
-    <h2 id="receive-title">Receive mone
+    <h2 id="receive-title">Receive money</h2>
+    <p class="dialog-subtitle">Record an incoming transfer from a friend or a side-hustle platform.</p>
+
+    <form id="receive-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Money is coming from</span>
+        <select id="receive-source">
+          <option value="Friend">A friend or family member</option>
+          <option value="Loggy3">Loggy3 payout</option>
+          <option value="Side-hustle">Another side-hustle platform</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Sender or platform name</span>
+        <input type="text" id="receive-sender" maxlength="60" placeholder="e.g. Brian or Loggy3" required />
+      </label>
+
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="receive-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Note <small>(optional)</small></span>
+        <input type="text" id="receive-note" maxlength="80" placeholder="e.g. Design gig payout" />
+      </label>
+
+      <p class="form-error" id="receive-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Add to wallet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       7. ALLOCATE TO BILLS BUDGET DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="allocate-dialog" aria-labelledby="allocate-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
+    <h2 id="allocate-title">Fund bills budget</h2>
+    <p class="dialog-subtitle">Move money out of your available balance and set it aside for bills.</p>
+
+    <form id="allocate-form" class="stack-form" novalidate>
+      <p class="balance-hint" id="allocate-balance-hint">Available: KES 0.00</p>
+
+      <label class="field">
+        <span>Amount to set aside</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="allocate-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <p class="form-hint">Auto-pay can only use money inside the bills budget.</p>
+      <p class="form-error" id="allocate-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Move to bills budget</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       8. ADD / EDIT BILL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="bill-dialog" aria-labelledby="bill-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-calendar"></use></svg></span>
+    <h2 id="bill-dialog-title">Add a recurring bill</h2>
+    <p class="dialog-subtitle">Monte Wallet checks your bills budget on the due day each month.</p>
+
+    <form id="bill-form" class="stack-form" novalidate>
+      <input type="hidden" id="bill-id" />
+
+      <label class="field"><span>Kenyan biller preset</span><select id="bill-preset"><option value="">Choose a preset (optional)</option><option value="kplc">KPLC Tokens</option><option value="fiber">Safaricom Home Fiber</option><option value="zuku">Zuku / Faiba</option><option value="water">Nairobi Water</option><option value="rent">Rent</option></select></label>
+      <label class="field">
+        <span>Bill name</span>
+        <input type="text" id="bill-name" maxlength="60" placeholder="e.g. Electricity token" required />
+      </label>
+
+      <label class="field"><span>Category</span><select id="bill-category"><option value="other">Other</option><option value="electricity">Electricity</option><option value="internet">Internet</option><option value="water">Water</option><option value="rent">Rent</option></select></label>
+      <label class="field">
+        <span>Amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="bill-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Choose due day of the month</span>
+        <input type="hidden" id="bill-due-day" value="" />
+        <div class="bill-day-picker" id="bill-day-picker" role="group" aria-label="Choose a monthly due day">
+          <button type="button" class="bill-day-option" data-bill-day="1" aria-pressed="false">1</button>
+          <button type="button" class="bill-day-option" data-bill-day="2" aria-pressed="false">2</button>
+          <button type="button" class="bill-day-option" data-bill-day="3" aria-pressed="false">3</button>
+          <button type="button" class="bill-day-option" data-bill-day="4" aria-pressed="false">4</button>
+          <button type="button" class="bill-day-option" data-bill-day="5" aria-pressed="false">5</button>
+          <button type="button" class="bill-day-option" data-bill-day="6" aria-pressed="false">6</button>
+          <button type="button" class="bill-day-option" data-bill-day="7" aria-pressed="false">7</button>
+          <button type="button" class="bill-day-option" data-bill-day="8" aria-pressed="false">8</button>
+          <button type="button" class="bill-day-option" data-bill-day="9" aria-pressed="false">9</button>
+          <button type="button" class="bill-day-option" data-bill-day="10" aria-pressed="false">10</button>
+          <button type="button" class="bill-day-option" data-bill-day="11" aria-pressed="false">11</button>
+          <button type="button" class="bill-day-option" data-bill-day="12" aria-pressed="false">12</button>
+          <button type="button" class="bill-day-option" data-bill-day="13" aria-pressed="false">13</button>
+          <button type="button" class="bill-day-option" data-bill-day="14" aria-pressed="false">14</button>
+          <button type="button" class="bill-day-option" data-bill-day="15" aria-pressed="false">15</button>
+          <button type="button" class="bill-day-option" data-bill-day="16" aria-pressed="false">16</button>
+          <button type="button" class="bill-day-option" data-bill-day="17" aria-pressed="false">17</button>
+          <button type="button" class="bill-day-option" data-bill-day="18" aria-pressed="false">18</button>
+          <button type="button" class="bill-day-option" data-bill-day="19" aria-pressed="false">19</button>
+          <button type="button" class="bill-day-option" data-bill-day="20" aria-pressed="false">20</button>
+          <button type="button" class="bill-day-option" data-bill-day="21" aria-pressed="false">21</button>
+          <button type="button" class="bill-day-option" data-bill-day="22" aria-pressed="false">22</button>
+          <button type="button" class="bill-day-option" data-bill-day="23" aria-pressed="false">23</button>
+          <button type="button" class="bill-day-option" data-bill-day="24" aria-pressed="false">24</button>
+          <button type="button" class="bill-day-option" data-bill-day="25" aria-pressed="false">25</button>
+          <button type="button" class="bill-day-option" data-bill-day="26" aria-pressed="false">26</button>
+          <button type="button" class="bill-day-option" data-bill-day="27" aria-pressed="false">27</button>
+          <button type="button" class="bill-day-option" data-bill-day="28" aria-pressed="false">28</button>
+          <button type="button" class="bill-day-option" data-bill-day="29" aria-pressed="false">29</button>
+          <button type="button" class="bill-day-option" data-bill-day="30" aria-pressed="false">30</button>
+          <button type="button" class="bill-day-option" data-bill-day="31" aria-pressed="false">31</button>
+        </div>
+      </label>
+
+      <label class="switch-row"><span><strong>Auto-Pay on Due Date</strong><small>Pay automatically from your Bills Budget when due.</small></span><input type="checkbox" id="bill-auto-pay" checked /><span class="switch-track" aria-hidden="true"></span></label>
+      <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month. Selected day: <strong id="bill-due-day-label">None</strong></p>
+      <p class="form-error" id="bill-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="bill-submit">Save bill</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       9. SAVINGS GOAL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="goal-dialog" aria-labelledby="goal-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-target"></use></svg></span>
+    <h2 id="goal-title">Create a savings goal</h2>
+    <p class="dialog-subtitle">Give this goal a name and a target. You can add money whenever you are ready.</p>
+
+    <form id="goal-form" class="stack-form" novalidate>
+      <input type="hidden" id="goal-edit-id" />
+      <label class="field">
+        <span>Goal name</span>
+        <input type="text" id="goal-name" maxlength="60" placeholder="e.g. Emergency fund" required />
+      </label>
+
+      <label class="field">
+        <span>Target amount</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="goal-target" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <label class="field">
+        <span>Target date <small>(optional)</small></span>
+        <input type="date" id="goal-target-date" />
+      </label>
+
+      <p class="form-hint">Locked savings are separate from your available balance and bills budget.</p>
+      <p class="form-error" id="goal-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="goal-submit">Create goal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       10. ADD TO GOAL DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="contribute-dialog" aria-labelledby="contribute-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="contribute-title">Add to savings</h2>
+    <p class="dialog-subtitle" id="contribute-goal-name">Goal</p>
+
+    <form id="contribute-form" class="stack-form" novalidate>
+      <input type="hidden" id="contribute-goal-id" />
+      <p class="balance-hint" id="contribute-remaining">Remaining to target: KES 0.00</p>
+
+      <label class="field">
+        <span>Amount to lock away</span>
+        <span class="money-input">
+          <span>KES</span>
+          <input type="number" id="contribute-amount" min="1" step="0.01" placeholder="0.00" required />
+        </span>
+      </label>
+
+      <p class="form-hint">This money leaves your available balance until the goal is complete.</p>
+      <p class="form-error" id="contribute-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Lock into goal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       11. ADD PAYMENT METHOD DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="method-dialog" aria-labelledby="method-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon blue"><svg class="icon"><use href="#icon-phone"></use></svg></span>
+    <h2 id="method-title">Add an M-Pesa number</h2>
+    <p class="dialog-subtitle">Connect an M-Pesa number for live ProwlPay deposits and withdrawals.</p>
+
+    <form id="method-form" class="stack-form" novalidate>
+      <label class="field">
+        <span id="method-detail-label">M-Pesa phone number</span>
+        <input type="text" id="method-detail" maxlength="120" placeholder="e.g. 0712 345 678" required />
+      </label>
+
+      <label class="field">
+        <span>Nickname <small>(optional)</small></span>
+        <input type="text" id="method-nickname" maxlength="40" placeholder="e.g. My Safaricom line" />
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" id="method-default" />
+        <span>Make this my default payment method</span>
+      </label>
+
+      <p class="form-hint">This M-Pesa number will be selected automatically for deposits and withdrawals.</p>
+      <p class="form-error" id="method-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save M-Pesa number</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       12. RECEIPT DIALOG
+       ========================================================= -->
+  <dialog class="dialog receipt-dialog" id="receipt-dialog" aria-labelledby="receipt-title">
+    <button class="dialog-close receipt-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+
+    <div class="receipt-paper" id="receipt-content">
+      <h2 id="receipt-title">Transaction receipt</h2>
+    </div>
+
+    <div class="receipt-actions">
+      <button class="btn btn-outline" type="button" id="download-receipt">
+        <svg class="icon"><use href="#icon-download"></use></svg> Download PDF
+      </button>
+      <button class="btn btn-dark" type="button" id="print-receipt">
+        <svg class="icon"><use href="#icon-print"></use></svg> Print
+      </button>
+      <button class="btn btn-soft" type="button" id="share-receipt">Share receipt</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="transaction-detail-dialog" aria-labelledby="transaction-detail-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <div id="transaction-detail-content"></div>
+    <div class="dialog-actions"><button class="btn btn-soft" type="button" data-close-dialog>Close</button><button class="btn btn-dark" type="button" id="transaction-detail-receipt">Open receipt</button></div>
+  </dialog>
+
+  <dialog class="dialog virtual-card-dialog" id="virtual-card-dialog" aria-labelledby="virtual-card-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close virtual card"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <span class="panel-kicker">Preview only · No live card issued</span>
+    <h2 id="virtual-card-title">Monte Virtual Card</h2>
+    <div class="virtual-card-shell" id="virtual-card-shell">
+      <div class="virtual-card-inner" id="virtual-card-inner">
+        <section class="virtual-card-face virtual-card-front" id="virtual-card-front" aria-hidden="false">
+          <div class="virtual-card-topline"><img src="logo-icon.png" id="virtual-card-logo" alt="" /><span class="virtual-card-wordmark">MONTE WALLET</span><span class="virtual-card-preview-badge">PREVIEW CARD</span></div>
+          <div class="virtual-card-chipline"><span class="virtual-card-chip" aria-label="Chip"></span><span class="virtual-card-contactless" aria-label="Contactless">)))</span></div>
+          <p class="virtual-card-number" id="virtual-card-number">•••• •••• •••• 4829</p>
+          <div class="virtual-card-bottomline"><div><span>Cardholder Name</span><strong id="virtual-card-holder">Guest Explorer</strong></div><div><span>Expiry</span><strong id="virtual-card-expiry">••/••</strong></div></div>
+          <span class="virtual-card-state" id="virtual-card-front-state" hidden>FROZEN</span>
+        </section>
+        <section class="virtual-card-face virtual-card-back" id="virtual-card-back" aria-hidden="true" inert>
+          <div class="virtual-card-magnetic-strip"></div>
+          <div class="virtual-card-signature-row"><span class="virtual-card-signature">MONTE PREVIEW</span><div><span>CVV</span><strong id="virtual-card-cvv">•••</strong></div></div>
+          <div class="virtual-card-back-details"><div><span>M-Pesa Funding Source</span><strong id="virtual-card-funding">Not linked</strong></div><div><span>Card Status</span><strong id="virtual-card-status">Active</strong></div></div>
+          <span class="virtual-card-back-mark">MONTE WALLET · PREVIEW ONLY</span>
+        </section>
+      </div>
+    </div>
+    <div class="virtual-card-controls">
+      <button class="btn btn-soft btn-small" type="button" id="virtual-card-flip" aria-pressed="false">Flip card</button>
+      <button class="btn btn-soft btn-small" type="button" id="virtual-card-reveal" aria-pressed="false">Show details</button>
+      <button class="btn btn-soft btn-small" type="button" id="virtual-card-freeze" aria-pressed="false">Freeze Card</button>
+    </div>
+    <div class="virtual-card-copy-actions">
+      <button class="btn btn-outline btn-small" type="button" data-copy-virtual-card="number">Copy Number</button>
+      <button class="btn btn-outline btn-small" type="button" data-copy-virtual-card="expiry">Copy Expiry</button>
+      <button class="btn btn-outline btn-small" type="button" data-copy-virtual-card="cvv">Copy CVV</button>
+    </div>
+    <div class="virtual-card-download-actions">
+      <button class="btn btn-dark btn-small" type="button" id="virtual-card-download-png">Download Image (PNG)</button>
+      <button class="btn btn-soft btn-small" type="button" id="virtual-card-download-pdf">Download PDF</button>
+    </div>
+    <p class="virtual-card-issuing-notice">Preview Virtual Card — Connect a licensed Card Issuing API (e.g., Flutterwave or Maplerad) on the backend to enable live Visa/Mastercard subscription payments.</p>
+  </dialog>
+
+  <dialog class="dialog virtual-card-pin-dialog" id="virtual-card-pin-dialog" aria-labelledby="virtual-card-pin-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="virtual-card-pin-title">Verify your PIN</h2>
+    <p class="dialog-subtitle">Enter your 4-digit wallet PIN to reveal preview details.</p>
+    <form id="virtual-card-pin-form" class="stack-form" novalidate>
+      <label class="field"><span>4-digit PIN</span><input type="password" id="virtual-card-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required /></label>
+      <p class="form-error" id="virtual-card-pin-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" id="virtual-card-pin-submit" type="submit">Verify PIN</button></div>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       13. FORGOT PIN DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="forgot-pin-dialog" aria-labelledby="forgot-pin-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="forgot-pin-title">Reset your PIN</h2>
+    <p class="dialog-subtitle" id="forgot-pin-subtitle">Enter your email address or phone number to receive a 6-digit reset code.</p>
+
+    <form id="forgot-pin-request-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Email or phone number</span>
+        <input type="text" id="forgot-identifier" maxlength="120" placeholder="you@gmail.com or 0712 345 678" required />
+      </label>
+      <p class="form-error" id="forgot-request-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" type="submit" id="forgot-request-submit">Send reset code</button>
+    </form>
+
+    <form id="forgot-pin-reset-form" class="stack-form" novalidate hidden>
+      <p class="form-hint" id="forgot-code-notice"></p>
+      <label class="field">
+        <span>6-digit reset code</span>
+        <input type="text" id="forgot-code" inputmode="numeric" maxlength="6" placeholder="123456" required />
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>New 4-digit PIN</span>
+          <input type="password" id="forgot-new-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+        </label>
+        <label class="field">
+          <span>Confirm PIN</span>
+          <input type="password" id="forgot-confirm-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+        </label>
+      </div>
+      <p class="form-error" id="forgot-reset-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-full" type="submit" id="forgot-reset-submit">Update PIN</button>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       14. DELETE ACCOUNT PERMANENTLY DIALOG
+       ========================================================= -->
+  <dialog class="dialog" id="delete-account-dialog" aria-labelledby="delete-account-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close">
+      <svg class="icon"><use href="#icon-close"></use></svg>
+    </button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-alert"></use></svg></span>
+    <h2 id="delete-account-title">Delete account permanently</h2>
+    <p class="dialog-subtitle">This permanently deletes your Monte Wallet profile, balance, bills, savings goals, and receipts from both your browser and the cloud database. This cannot be undone.</p>
+
+    <form id="delete-account-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Confirm your 4-digit PIN</span>
+        <input type="password" id="delete-account-pin" inputmode="numeric" maxlength="4" placeholder="••••" required />
+      </label>
+      <p class="form-error" id="delete-account-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-danger" type="submit" id="delete-account-submit">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast messages appear here. -->
+  <div class="toast-region" id="toast-region" popover="manual" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+  <script src="countries.js" defer></script>
+  <script src="./app.js?v=dashboard-controls-20261211" defer></script>
+</body>
+</html>
+
+

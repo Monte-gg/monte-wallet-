@@ -580,8 +580,8 @@
                   <label class="field activity-date-field"><span class="sr-only">From date</span><input type="date" id="activity-from" aria-label="From date" /></label>
                   <label class="field activity-date-field"><span class="sr-only">To date</span><input type="date" id="activity-to" aria-label="To date" /></label>
                   <div class="activity-export-actions">
-                    <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
-                    <button class="btn btn-soft btn-small" type="button" id="export-activity-csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
+                    <button class="btn btn-soft btn-small" type="button" id="download-statement" data-activity-action="statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
+                    <button class="btn btn-soft btn-small" type="button" id="export-activity-csv" data-activity-action="csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
                   </div>
                 </div>
                 <div class="filter-tabs" role="group" aria-label="Filter transactions">
@@ -689,10 +689,10 @@
                 </div>
                 <div class="profile-photo-bar">
                   <input type="file" id="profile-photo-input" accept="image/*" hidden />
-                  <button class="btn btn-soft btn-small" type="button" id="upload-photo-btn">
+                  <button class="btn btn-soft btn-small" type="button" id="upload-photo-btn" data-profile-action="change-photo">
                     <svg class="icon"><use href="#icon-user"></use></svg> Upload photo
                   </button>
-                  <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="delete-photo-btn" hidden>
+                  <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="delete-photo-btn" data-profile-action="delete-photo" hidden>
                     <svg class="icon"><use href="#icon-trash"></use></svg> Delete photo
                   </button>
                 </div>
@@ -758,7 +758,7 @@
                   <p class="form-error" id="pin-error" role="alert" hidden></p>
                   <div class="settings-footer-actions">
                     <button class="btn btn-dark" type="submit">Update PIN</button>
-                    <button class="btn btn-soft btn-small" type="button" id="lock-wallet-now-btn">Lock wallet now</button>
+                    <button class="btn btn-soft btn-small" type="button" id="lock-wallet-now-btn" data-profile-action="lock-now">Lock wallet now</button>
                   </div>
                 </form>
               </section>

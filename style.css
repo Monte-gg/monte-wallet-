@@ -5848,3 +5848,40 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
   .balance-back-details > div { gap: 8px; }
   .txn-actions { gap: 6px; }
 }
+
+/* Decorative overlays must never sit above wallet controls in the hit-test stack. */
+*::before,
+*::after { pointer-events: none !important; }
+.ambient-bg,
+.balance-glare,
+.card-glare,
+.sheen { pointer-events: none !important; }
+.dialog:not([open]) { pointer-events: none; visibility: hidden; }
+.dialog[open] { pointer-events: auto; visibility: visible; }
+.toast-region:empty { visibility: hidden; pointer-events: none; }
+.virtual-card-face[aria-hidden="true"] { pointer-events: none; visibility: hidden; }
+.virtual-card-face[aria-hidden="false"] { pointer-events: auto; visibility: visible; }
+.balance-card:not(.is-flipped) .card-back,
+.balance-card:not(.is-flipped) .balance-card-back {
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s linear .35s;
+}
+.balance-card.is-flipped .card-back,
+.balance-card.is-flipped .balance-card-back {
+  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.balance-card.is-flipped .card-front,
+.balance-card.is-flipped .balance-card-front {
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s linear .35s;
+}
+.balance-card:not(.is-flipped) .card-front,
+.balance-card:not(.is-flipped) .balance-card-front {
+  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0s;
+}

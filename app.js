@@ -1575,11 +1575,13 @@
   /* ---------- 9. Activity ---------- */
 
   function renderActivity() {
+    if (!state.user) return;
     const wallet = state.user.wallet;
+    const transactions = wallet?.transactions || [];
     const selectedMonth = state.activityMonth || monthKey();
     setIfIdle("#activity-month", selectedMonth);
 
-    const monthTransactions = wallet.transactions.filter(
+    const monthTransactions = transactions.filter(
       (transaction) => monthKey(new Date(transaction.date)) === selectedMonth
     );
 
@@ -1593,17 +1595,20 @@
       .filter((transaction) => transaction.type === "savings" || transaction.autoSaveDepositReference)
       .reduce((total, transaction) => total + Number(transaction.amount), 0);
 
-    $("#activity-in").textContent = formatMoney(moneyIn);
-    $("#activity-out").textContent = formatMoney(moneyOut);
-    $("#activity-internal").textContent = formatMoney(internal);
+    const activityIn = $("#activity-in");
+    const activityOut = $("#activity-out");
+    const activityInternal = $("#activity-internal");
+    if (activityIn) activityIn.textContent = formatMoney(moneyIn);
+    if (activityOut) activityOut.textContent = formatMoney(moneyOut);
+    if (activityInternal) activityInternal.textContent = formatMoney(internal);
 
-    $$(".filter-tab").forEach((button) => {
+    $$('[data-activity-filter]').forEach((button) => {
       button.classList.toggle("is-active", button.dataset.activityFilter === state.activityFilter);
     });
 
     state.activityFrom = $("#activity-from")?.value || state.activityFrom || "";
     state.activityTo = $("#activity-to")?.value || state.activityTo || "";
-    let filtered = [...wallet.transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+    let filtered = [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
     filtered = filtered.filter((transaction) => {
       const date = String(transaction.date || "").slice(0, 10);
       if (state.activityFrom || state.activityTo) {
@@ -1611,16 +1616,13 @@
       }
       return monthKey(new Date(transaction.date)) === selectedMonth;
     });
-    if (state.activityFilter !== "all") {
-      filtered = filtered.filter(
-        (transaction) => transaction.direction === state.activityFilter
-      );
-    }
+    if (state.activityFilter !== "all") filtered = filtered.filter((transaction) => activityMatchesFilter(transaction, state.activityFilter));
     const query = String(state.activityQuery || "").trim().toLowerCase();
     if (query) filtered = filtered.filter((tx) => [tx.title, tx.reference, tx.phone, tx.recipientEmail, tx.senderEmail, tx.method, tx.note].filter(Boolean).some((value) => String(value).toLowerCase().includes(query)));
     state.activityResults = filtered;
 
     const container = $("#activity-list");
+    if (!container) return;
     if (!filtered.length) {
       container.innerHTML = emptyState(
         "Nothing here yet",
@@ -1633,6 +1635,13 @@
     }
 
     container.innerHTML = filtered.map(transactionMarkup).join("");
+  }
+
+  function activityMatchesFilter(transaction, filter) {
+    const type = String(transaction?.type || "").toLowerCase();
+    if (filter === "in" || filter === "out") return transaction?.direction === filter;
+    if (filter === "internal") return transaction?.direction === "internal" || /transfer|saving|goal/.test(type) || Boolean(transaction?.autoSaveDepositReference);
+    return true;
   }
 
   function openTransactionDetail(transactionId) {
@@ -1898,7 +1907,7 @@
     const countHeading = $("#receipts-count-heading");
     if (!container || !state.user) return;
 
-    const all = state.user.wallet.transactions || [];
+    const all = state.user.wallet?.transactions || [];
     const query = (state.receiptsQuery || "").trim().toLowerCase();
     let filtered = query
       ? all.filter((tx) =>
@@ -2671,19 +2680,19 @@
     const goalUnlockForm = $("#goal-unlock-form");
     const virtualCardPinForm = $("#virtual-card-pin-form");
 
-    authForm.addEventListener("submit", handleAuthSubmit);
-    profileForm.addEventListener("submit", handleProfileSubmit);
-    pinForm.addEventListener("submit", handlePinSubmit);
-    preferencesForm.addEventListener("submit", handlePreferencesSubmit);
-    depositForm.addEventListener("submit", handleDepositSubmit);
-    withdrawForm.addEventListener("submit", handleWithdrawSubmit);
-    receiveForm.addEventListener("submit", handleReceiveSubmit);
-    paymentLinkForm.addEventListener("submit", handlePaymentLinkSubmit);
-    allocateForm.addEventListener("submit", handleAllocateSubmit);
-    billForm.addEventListener("submit", handleBillSubmit);
-    goalForm.addEventListener("submit", handleGoalSubmit);
-    contributeForm.addEventListener("submit", handleContributeSubmit);
-    methodForm.addEventListener("submit", handleMethodSubmit);
+    authForm?.addEventListener("submit", handleAuthSubmit);
+    profileForm?.addEventListener("submit", handleProfileSubmit);
+    pinForm?.addEventListener("submit", handlePinSubmit);
+    preferencesForm?.addEventListener("submit", handlePreferencesSubmit);
+    depositForm?.addEventListener("submit", handleDepositSubmit);
+    withdrawForm?.addEventListener("submit", handleWithdrawSubmit);
+    receiveForm?.addEventListener("submit", handleReceiveSubmit);
+    paymentLinkForm?.addEventListener("submit", handlePaymentLinkSubmit);
+    allocateForm?.addEventListener("submit", handleAllocateSubmit);
+    billForm?.addEventListener("submit", handleBillSubmit);
+    goalForm?.addEventListener("submit", handleGoalSubmit);
+    contributeForm?.addEventListener("submit", handleContributeSubmit);
+    methodForm?.addEventListener("submit", handleMethodSubmit);
     transferForm?.addEventListener("submit", handleTransferSubmit);
     requestMoneyForm?.addEventListener("submit", handleRequestMoneySubmit);
     goalUnlockForm?.addEventListener("submit", handleGoalUnlockSubmit);
@@ -2716,8 +2725,6 @@
     });
     $("#activity-from")?.addEventListener("change", (event) => { state.activityFrom = event.target.value; renderActivity(); });
     $("#activity-to")?.addEventListener("change", (event) => { state.activityTo = event.target.value; renderActivity(); });
-    $("#download-statement")?.addEventListener("click", downloadMonthlyStatement);
-    $("#export-activity-csv")?.addEventListener("click", exportActivityCsv);
     $("#activity-search")?.addEventListener("input", (event) => { state.activityQuery = event.target.value; renderActivity(); });
     document.addEventListener("keydown", (event) => {
       const row = event.target.closest?.("#activity-list .transaction-row[data-transaction-id]");
@@ -2773,7 +2780,6 @@
       window.open(`https://wa.me/?text=${encodeURIComponent(`Join me on Monte Wallet: ${$("#referral-link").value}`)}`, "_blank", "noopener,noreferrer");
     });
     $("#wallet-unlock-form")?.addEventListener("submit", handleWalletUnlock);
-    $("#lock-wallet-now-btn")?.addEventListener("click", openWalletLockScreen);
     $("#logout-all-devices")?.addEventListener("click", logoutAllDevices);
 
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
@@ -2781,11 +2787,11 @@
     $("#payment-link-copy")?.addEventListener("click", copyPaymentLink);
     $("#payment-link-share")?.addEventListener("click", sharePaymentLink);
     $("#withdraw-amount")?.addEventListener("input", updateWithdrawFeePreview);
-    $("#add-method-btn").addEventListener("click", openMethodDialog);
-    $("#top-receive-btn").addEventListener("click", openReceiveDialog);
+    $("#add-method-btn")?.addEventListener("click", openMethodDialog);
+    $("#top-receive-btn")?.addEventListener("click", openReceiveDialog);
 
-    $("#download-receipt").addEventListener("click", downloadReceipt);
-    $("#print-receipt").addEventListener("click", () => window.print());
+    $("#download-receipt")?.addEventListener("click", downloadReceipt);
+    $("#print-receipt")?.addEventListener("click", () => window.print());
     $("#share-receipt")?.addEventListener("click", shareCurrentReceipt);
     $("#transaction-detail-receipt")?.addEventListener("click", (event) => {
       const id = event.currentTarget.dataset.receiptId;
@@ -2802,12 +2808,7 @@
       applyTheme(event.target.checked ? "dark" : "light");
     });
 
-    $("#upload-photo-btn")?.addEventListener("click", () => {
-      if (guardGuestAction("upload a profile photo")) return;
-      $("#profile-photo-input")?.click();
-    });
     $("#profile-photo-input")?.addEventListener("change", handlePhotoUpload);
-    $("#delete-photo-btn")?.addEventListener("click", handlePhotoDelete);
 
     $("#forgot-pin-link")?.addEventListener("click", openForgotPinDialog);
     $("#forgot-pin-request-form")?.addEventListener("submit", handleForgotPinRequest);
@@ -2836,7 +2837,7 @@
 
     // If the deposit dialog is closed while the fake push is "pending",
     // cancel the timer so a surprise deposit cannot appear later.
-    $("#deposit-dialog").addEventListener("close", () => {
+    $("#deposit-dialog")?.addEventListener("close", () => {
       if (!state.depositTimer) return;
       window.clearTimeout(state.depositTimer);
       state.depositTimer = null;
@@ -2868,6 +2869,7 @@
   }
 
   function handleDelegatedClick(event) {
+    if (typeof event.target?.closest !== "function") return;
     const guestTrigger = event.target.closest("[data-open-guest]");
     if (guestTrigger) { openGuestDashboard(); return; }
 
@@ -2922,10 +2924,29 @@
       return;
     }
 
+    const activityAction = event.target.closest("[data-activity-action]");
+    if (activityAction) {
+      if (activityAction.dataset.activityAction === "statement") downloadMonthlyStatement();
+      else if (activityAction.dataset.activityAction === "csv") exportActivityCsv();
+      return;
+    }
+
     const receiptFilterButton = event.target.closest("[data-receipt-filter]");
     if (receiptFilterButton) {
       state.receiptsFilter = receiptFilterButton.dataset.receiptFilter || "all";
       renderReceipts();
+      return;
+    }
+
+    const profileAction = event.target.closest("[data-profile-action]");
+    if (profileAction) {
+      if (profileAction.dataset.profileAction === "change-photo") {
+        if (!guardGuestAction("upload a profile photo")) $("#profile-photo-input")?.click();
+      } else if (profileAction.dataset.profileAction === "delete-photo") {
+        if (!guardGuestAction("remove a profile photo")) handlePhotoDelete();
+      } else if (profileAction.dataset.profileAction === "lock-now") {
+        openWalletLockScreen();
+      }
       return;
     }
 
@@ -4716,6 +4737,7 @@
   async function handlePinSubmit(event) {
     event.preventDefault();
     clearFormError("pin-error");
+    if (guardGuestAction("update your transaction PIN")) return;
 
     const currentPin = $("#current-pin").value.trim();
     const newPin = $("#new-pin").value.trim();
@@ -5317,7 +5339,7 @@
   }
 
   function exportActivityCsv() {
-    if (!state.user || state.isGuest) { showToast("CSV unavailable", "Sign in to export your activity.", "info"); return; }
+    if (!state.user) { showToast("CSV unavailable", "Open a wallet to export activity.", "info"); return; }
     const rows = state.activityResults || [];
     if (!rows.length) { showToast("No matching activity", "Adjust the month, filter, or search before exporting.", "info"); return; }
     const columns = ["Date", "Title", "Type", "Direction", "Amount (KES)", "Fee (KES)", "Status", "Reference", "Method", "Phone", "Email", "Note"];
@@ -5333,8 +5355,8 @@
   }
 
   function downloadMonthlyStatement() {
-    if (!state.user || state.isGuest) {
-      showToast("Statement unavailable", "Sign in to download a monthly wallet statement.", "info");
+    if (!state.user) {
+      showToast("Statement unavailable", "Open a wallet to download a monthly statement.", "info");
       return;
     }
     const month = /^\d{4}-\d{2}$/.test($("#activity-month")?.value || "")

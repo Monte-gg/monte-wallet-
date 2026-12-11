@@ -1259,6 +1259,31 @@
     }
   }
 
+  function formatSessionDevice(value) {
+    const agent = String(value || "").trim();
+    if (!agent) return "Browser";
+    if (!/(Mozilla\/|AppleWebKit\/|Chrome\/|Safari\/|Firefox\/|Edg\/|OPR\/|Android|iPhone|Windows NT|Macintosh|Linux)/i.test(agent)) {
+      return agent.slice(0, 48);
+    }
+
+    let browser = "Browser";
+    if (/EdgA?\//i.test(agent)) browser = "Edge";
+    else if (/OPR\//i.test(agent)) browser = "Opera";
+    else if (/SamsungBrowser\//i.test(agent)) browser = "Samsung Internet";
+    else if (/FxiOS\//i.test(agent) || /Firefox\//i.test(agent)) browser = "Firefox";
+    else if (/CriOS\//i.test(agent) || /Chrome\//i.test(agent)) browser = "Chrome";
+    else if (/Safari\//i.test(agent)) browser = "Safari";
+
+    let platform = "Device";
+    if (/iPhone|iPod/i.test(agent)) platform = "iPhone";
+    else if (/iPad/i.test(agent)) platform = "iPad";
+    else if (/Android/i.test(agent)) platform = "Android";
+    else if (/Windows NT/i.test(agent)) platform = "Windows";
+    else if (/Macintosh|Mac OS X/i.test(agent)) platform = "macOS";
+    else if (/Linux/i.test(agent)) platform = "Linux";
+    return `${browser} on ${platform}`;
+  }
+
   function renderChrome() {
     const user = state.user;
     const currency = user.wallet.currency || "KES";
@@ -1976,7 +2001,7 @@
     const loginHistory = $("#login-history-list");
     if (loginHistory) {
       loginHistory.innerHTML = (wallet.loginHistory || []).length
-        ? wallet.loginHistory.slice(0, 8).map((item, index) => `<div class="login-history-item"><strong>${index === 0 ? "Most recent sign-in" : "Previous sign-in"}</strong><span>${escapeHtml(formatDateTime(item.timestamp))}</span><small>${escapeHtml(item.device || "Monte Wallet")}</small></div>`).join("")
+        ? wallet.loginHistory.slice(0, 8).map((item, index) => `<article class="login-history-item"><div class="login-history-heading"><strong>${index === 0 ? "Most recent sign-in" : "Previous sign-in"}</strong><time datetime="${escapeHtml(item.timestamp || "")}">${escapeHtml(formatDateTime(item.timestamp))}</time></div><span class="login-history-device">${escapeHtml(formatSessionDevice(item.device))}</span></article>`).join("")
         : `<p class="form-hint">Sign-ins from this account will appear here.</p>`;
     }
     const logoutAll = $("#logout-all-devices");

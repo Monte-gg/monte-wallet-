@@ -5469,6 +5469,19 @@ html[data-theme="dark"] .mpesa-fee-card {
 .toast-region.is-guest-welcome { top: 20px; bottom: auto; }
 .toast.guest-welcome-toast { width: min(360px, calc(100vw - 32px)); }
 
+@media (min-width: 761px) {
+  .toast-region { top: 80px; bottom: auto; }
+  .toast-region.is-guest-welcome { top: 80px; }
+}
+
+.cashflow-track span { min-width: 0; flex: none; }
+.settings-grid { align-items: stretch; }
+.activity-export-actions { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 8px; }
+
+@media (max-width: 700px) {
+  .activity-export-actions { flex-wrap: wrap; }
+}
+
 @media (max-width: 760px) {
   .cashflow-heading { align-items: flex-start; flex-direction: column; }
   .cashflow-heading > span { text-align: left; }

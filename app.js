@@ -1339,12 +1339,12 @@
     const thisMonth = transactions.filter((tx) => monthKey(new Date(tx.date)) === currentMonth);
     const cashIn = thisMonth.filter((tx) => tx.direction === "in").reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
     const cashOut = thisMonth.filter((tx) => tx.direction === "out").reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-    const cashMax = Math.max(cashIn, cashOut, 1);
+    const cashTotal = cashIn + cashOut;
     $("#cashflow-in").textContent = formatMoney(cashIn);
     $("#cashflow-out").textContent = formatMoney(cashOut);
     $("#cashflow-total").textContent = `Money In ${formatMoney(cashIn)} · Money Out ${formatMoney(cashOut)}`;
-    $("#cashflow-in-bar").style.width = `${Math.max(2, cashIn / cashMax * 100)}%`;
-    $("#cashflow-out-bar").style.width = `${Math.max(2, cashOut / cashMax * 100)}%`;
+    $("#cashflow-in-bar").style.width = `${cashTotal ? cashIn / cashTotal * 100 : 0}%`;
+    $("#cashflow-out-bar").style.width = `${cashTotal ? cashOut / cashTotal * 100 : 0}%`;
 
     renderRecentTransactions(transactions.slice(0, 5));
 
@@ -4711,14 +4711,31 @@
   async function shareCurrentReceipt() {
     const tx = state.user?.wallet?.transactions?.find((item) => item.id === state.selectedReceiptId);
     if (!tx) return;
-    const text = `Monte Wallet receipt: ${tx.title || TYPE_LABELS[tx.type] || "Transaction"} · ${formatMoney(tx.amount)} · ${formatDateTime(tx.date)} · Ref ${tx.reference || "-"}`;
+    const fee = Number(tx.serviceFee || 0);
+    const total = Number(tx.totalDeducted ?? tx.totalCharged ?? (tx.direction === "out" ? Number(tx.amount || 0) + fee : tx.amount || 0));
+    const text = [
+      "MONTE WALLET RECEIPT",
+      tx.title || TYPE_LABELS[tx.type] || "Transaction",
+      `Amount: ${formatMoney(tx.amount)}`,
+      `Service fee: ${formatMoney(fee)}`,
+      `${tx.direction === "out" ? "Total deducted" : "Total charged"}: ${formatMoney(total)}`,
+      `Status: ${tx.status || "Completed"}`,
+      `Date: ${formatDateTime(tx.date)}`,
+      `Reference: ${tx.reference || "-"}`
+    ].join("\n");
     try {
-      if (navigator.share) await navigator.share({ title: "Monte Wallet receipt", text });
-      else { await navigator.clipboard.writeText(text); showToast("Receipt details copied", "You can paste them into a message.", "success"); }
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
+      await navigator.clipboard.writeText(text);
+      showToast("Receipt copied!", "Ready to paste in WhatsApp or email.", "success");
     } catch (error) {
       if (error?.name === "AbortError") return;
-      try { await navigator.clipboard.writeText(text); showToast("Receipt details copied", "You can paste them into a message.", "success"); }
-      catch { showToast("Could not share receipt", "Try downloading the PDF instead.", "error"); }
+      const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      try {
+        window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+        showToast("Opening WhatsApp", "Your receipt summary is ready to share.", "success");
+      } catch {
+        showToast("Could not copy receipt", "Allow clipboard access or download the PDF instead.", "error");
+      }
     }
   }
 

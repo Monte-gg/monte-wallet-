@@ -562,8 +562,10 @@
                   <label class="field activity-month-field"><span class="sr-only">Statement month</span><input type="month" id="activity-month" aria-label="Select statement month" /></label>
                   <label class="field activity-date-field"><span class="sr-only">From date</span><input type="date" id="activity-from" aria-label="From date" /></label>
                   <label class="field activity-date-field"><span class="sr-only">To date</span><input type="date" id="activity-to" aria-label="To date" /></label>
-                  <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
-                  <button class="btn btn-soft btn-small" type="button" id="export-activity-csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
+                  <div class="activity-export-actions">
+                    <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
+                    <button class="btn btn-soft btn-small" type="button" id="export-activity-csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
+                  </div>
                 </div>
                 <div class="filter-tabs" role="group" aria-label="Filter transactions">
                   <button class="filter-tab is-active" type="button" data-activity-filter="all">All</button>
@@ -580,9 +582,6 @@
           <!-- BILLS -->
           <section class="view" id="view-bills" hidden>
             <div class="view-intro">
-              <div>
-                <p>Move money into the bills budget. When a bill is due, Monte Wallet pays it if the budget can cover it.</p>
-              </div>
               <button class="btn btn-primary" type="button" data-open-dialog="allocate">
                 <svg class="icon"><use href="#icon-plus"></use></svg> Fund budget
               </button>
@@ -644,14 +643,6 @@
 
           <!-- RECEIPTS -->
           <section class="view" id="view-receipts" hidden>
-            <div class="view-intro">
-              <div>
-                <span class="kicker">Verified records</span>
-                <h2>Transaction receipts</h2>
-                <p>Preview, print, or download official PDF receipts for every transaction.</p>
-              </div>
-            </div>
-
             <section class="panel receipts-panel">
               <div class="panel-heading receipts-toolbar">
                 <div>
@@ -675,19 +666,12 @@
 
           <!-- PROFILE -->
           <section class="view" id="view-profile" hidden>
-            <div class="view-intro">
-              <div>
-                <span class="kicker">Your account</span>
-                <h2>Profile</h2>
-                <p>Manage your personal details, transaction PIN and invites.</p>
-              </div>
-            </div>
             <div class="profile-grid">
               <section class="panel settings-card" id="profile-card">
                 <div class="panel-heading compact">
                   <div>
-                    <span class="panel-kicker">Personal details</span>
-                    <h2>Profile</h2>
+                    <span class="panel-kicker">Account</span>
+                    <h2>Personal details</h2>
                   </div>
                   <span class="avatar avatar-lg" id="profile-avatar">MW</span>
                 </div>
@@ -794,11 +778,6 @@
 
           <!-- SETTINGS -->
           <section class="view" id="view-settings" hidden>
-            <div class="view-intro">
-              <div>
-                <p>Manage your wallet preferences and M-Pesa payment method.</p>
-              </div>
-            </div>
             <div class="settings-grid">
               <section class="panel settings-card" id="preferences-card">
                 <div class="panel-heading compact">

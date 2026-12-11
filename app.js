@@ -100,6 +100,14 @@
     authMode: "login",
     activityFilter: "all",
     activityMonth: monthKey(),
+    activityQuery: "",
+    activityResults: [],
+    pendingPayRequest: (() => {
+      const params = new URLSearchParams(window.location.search);
+      const recipient = params.get("pay");
+      return recipient ? { recipient, amount: params.get("amount") || "", note: params.get("note") || "" } : null;
+    })(),
+    referralCode: new URLSearchParams(window.location.search).get("ref") || "",
     receiptsQuery: "",
     selectedReceiptId: null,
     depositTimer: null,
@@ -1032,6 +1040,7 @@
             String(transaction.status || "").toUpperCase() === "PROCESSING"
         )
         .forEach((transaction) => pollWithdrawalStatus(transaction.reference));
+      openPendingPayRequest();
     }
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -1163,6 +1172,7 @@
     renderReceipts();
     renderSettings();
     renderLowBalance();
+    generateWalletNotifications();
     renderTopbar();
   }
 
@@ -1203,6 +1213,70 @@
       $("#low-balance-text").textContent =
         `Your balance is ${formatMoney(wallet.balance)} — below your ${formatMoney(threshold)} safety limit.`;
     }
+  }
+
+  function generateWalletNotifications() {
+    const wallet = state.user?.wallet;
+    if (!wallet) return;
+    if (!Array.isArray(wallet.notifications)) wallet.notifications = [];
+    const notifications = wallet.notifications;
+    const existing = new Set(notifications.map((item) => item.id));
+    const pending = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const month = monthKey(today);
+    (wallet.bills || []).forEach((bill) => {
+      if (!bill.active || bill.lastPaidMonth === month) return;
+      const dueDay = Math.min(Number(bill.dueDay) || 1, daysInMonth(today));
+      const due = new Date(today.getFullYear(), today.getMonth(), dueDay);
+      const days = Math.round((due - today) / 86400000);
+      if (days < 0 || days > 2) return;
+      const id = `bill-due-${bill.id}-${month}`;
+      if (!existing.has(id)) pending.push({ id, type: "bill", title: days === 0 ? `${bill.name} is due today` : `${bill.name} is due in ${days} day${days === 1 ? "" : "s"}`, message: `${formatMoney(bill.amount)} scheduled bill`, date: new Date().toISOString(), read: false, view: "bills" });
+    });
+    (wallet.transactions || []).forEach((tx) => {
+      const incoming = (tx.type === "receive" || tx.type === "deposit") && tx.direction === "in" && String(tx.status || "Completed").toUpperCase() === "COMPLETED";
+      if (!incoming) return;
+      const id = `incoming-${tx.id || tx.reference}`;
+      if (!existing.has(id)) pending.push({ id, type: tx.type, title: tx.type === "receive" ? "Money received" : "M-Pesa deposit completed", message: `${formatMoney(tx.amount)} · ${tx.title || tx.reference}`, date: tx.date || new Date().toISOString(), read: false, view: "activity" });
+    });
+    const threshold = Number(wallet.lowBalanceThreshold || 0);
+    if (wallet.alertsEnabled && threshold > 0 && Number(wallet.balance || 0) < threshold && !existing.has("low-balance-current")) {
+      pending.push({ id: "low-balance-current", type: "low-balance", title: "Low wallet balance", message: `Balance ${formatMoney(wallet.balance)} is below ${formatMoney(threshold)}.`, date: new Date().toISOString(), read: false, view: "overview" });
+    }
+    if (pending.length) {
+      wallet.notifications = [...pending, ...notifications].slice(0, 100);
+      saveCurrentUser();
+    }
+    renderNotificationBell();
+  }
+
+  function renderNotificationBell() {
+    const wallet = state.user?.wallet;
+    const list = $("#notifications-list");
+    if (!wallet || !list) return;
+    const notifications = Array.isArray(wallet.notifications) ? wallet.notifications : [];
+    const unread = notifications.filter((item) => !item.read).length;
+    const badge = $("#notification-count");
+    if (badge) { badge.textContent = unread > 99 ? "99+" : String(unread); badge.hidden = unread === 0; }
+    list.innerHTML = notifications.length
+      ? notifications.slice(0, 20).map((item) => `<button class="notification-item ${item.read ? "is-read" : ""}" type="button" data-notification-id="${escapeHtml(item.id)}" data-notification-view="${escapeHtml(item.view || "activity")}"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.message)}</span><small>${escapeHtml(formatShortDate(item.date))}</small></button>`).join("")
+      : `<p class="notification-empty">You’re all caught up.</p>`;
+  }
+
+  function openPendingPayRequest() {
+    if (!state.pendingPayRequest || state.isGuest) return;
+    const request = state.pendingPayRequest;
+    state.pendingPayRequest = null;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("pay"); cleanUrl.searchParams.delete("amount"); cleanUrl.searchParams.delete("note");
+    window.history.replaceState({}, "", cleanUrl.toString());
+    $("#transfer-form").reset();
+    $("#transfer-recipient").value = request.recipient;
+    if (request.amount && Number.isFinite(Number(request.amount))) $("#transfer-amount").value = request.amount;
+    $("#transfer-note").value = request.note;
+    clearFormError("transfer-error");
+    openDialog("transfer-dialog");
   }
 
   /* ---------- 8. Overview ---------- */
@@ -1282,6 +1356,7 @@
       direction === "in" ? "positive" : direction === "out" ? "negative" : "neutral";
     const iconName = transactionIcon(transaction);
     const metaOne = transaction.method || TYPE_LABELS[transaction.type] || "Wallet";
+    const repeatable = transaction.type === "deposit" || (transaction.type === "transfer" && transaction.direction === "out" && transaction.recipientEmail);
 
     return `
       <article class="transaction-row">
@@ -1298,13 +1373,31 @@
             <span>${escapeHtml(formatDateTime(transaction.date))}</span>
           </div>
         </div>
-        <button class="txn-receipt" type="button" data-receipt="${escapeHtml(
-          transaction.id
-        )}" aria-label="Open receipt for ${escapeHtml(transaction.title)}" title="View receipt">
-          ${icon("receipt")}
-        </button>
+        <div class="txn-actions">${repeatable ? `<button class="txn-repeat" type="button" data-repeat-id="${escapeHtml(transaction.id)}">Repeat</button>` : ""}
+        <button class="txn-receipt" type="button" data-receipt="${escapeHtml(transaction.id)}" aria-label="Open receipt for ${escapeHtml(transaction.title)}" title="View receipt">${icon("receipt")}</button></div>
       </article>
     `;
+  }
+
+  function repeatTransaction(transactionId) {
+    const tx = state.user?.wallet?.transactions?.find((item) => item.id === transactionId);
+    if (!tx || guardGuestAction("repeat this transaction")) return;
+    if (tx.type === "deposit") {
+      prepareDepositDialog();
+      $("#deposit-amount").value = String(Math.max(10, Math.round(Number(tx.amount) || 10)));
+      $("#deposit-note").value = tx.note || "Repeat deposit";
+      updateMpesaFeeBreakdown();
+      openDialog("deposit-dialog");
+      return;
+    }
+    if (tx.type === "transfer" && tx.recipientEmail) {
+      $("#transfer-form").reset();
+      $("#transfer-recipient").value = tx.recipientEmail;
+      $("#transfer-amount").value = String(Math.max(10, Math.round(Number(tx.amount) || 10)));
+      $("#transfer-note").value = tx.note || "";
+      clearFormError("transfer-error");
+      openDialog("transfer-dialog");
+    }
   }
 
   function transactionIcon(transaction) {
@@ -1354,6 +1447,9 @@
         (transaction) => transaction.direction === state.activityFilter
       );
     }
+    const query = String(state.activityQuery || "").trim().toLowerCase();
+    if (query) filtered = filtered.filter((tx) => [tx.title, tx.reference, tx.phone, tx.recipientEmail, tx.senderEmail, tx.method, tx.note].filter(Boolean).some((value) => String(value).toLowerCase().includes(query)));
+    state.activityResults = filtered;
 
     const container = $("#activity-list");
     if (!filtered.length) {
@@ -1548,6 +1644,10 @@
         const target = Number(goal.target || 0);
         const progress = target > 0 ? Math.min(100, (saved / target) * 100) : 0;
         const complete = saved >= target;
+        const targetDate = goal.targetDate ? new Date(`${goal.targetDate}T00:00:00`) : null;
+        const remaining = Math.max(0, target - saved);
+        const weeksLeft = targetDate && !Number.isNaN(targetDate.getTime()) ? Math.max(1, Math.ceil((targetDate - new Date()) / (7 * 86400000))) : 0;
+        const weeklySave = weeksLeft ? Math.ceil(remaining / weeksLeft * 100) / 100 : 0;
 
         return `
           <article class="goal-card">
@@ -1569,16 +1669,11 @@
               <span>${Math.round(progress)}% complete</span>
               <span>${complete ? "Ready to claim" : `${formatMoney(target - saved)} to go`}</span>
             </div>
+            ${targetDate && !Number.isNaN(targetDate.getTime()) ? `<p class="goal-weekly-save">Save ${formatMoney(weeklySave)}/week to hit your goal on time (by ${escapeHtml(targetDate.toLocaleDateString("en-KE"))}).</p>` : ""}
             <div class="goal-actions">
-              ${
-                complete
-                  ? `<button class="btn btn-primary btn-small" type="button" data-goal-claim="${escapeHtml(
-                      goal.id
-                    )}">${icon("check")} Move to wallet</button>`
-                  : `<button class="btn btn-dark btn-small" type="button" data-goal-add="${escapeHtml(
-                      goal.id
-                    )}">${icon("plus")} Add money</button>`
-              }
+              <button class="btn btn-dark btn-small" type="button" data-goal-add="${escapeHtml(goal.id)}">${icon("plus")} Top Up Goal</button>
+              ${saved > 0 ? `<button class="btn btn-soft btn-small" type="button" data-goal-unlock="${escapeHtml(goal.id)}">${icon("arrow-up")} Unlock to Wallet</button>` : ""}
+              <button class="btn btn-soft btn-small" type="button" data-goal-edit="${escapeHtml(goal.id)}">Edit</button>
               ${
                 saved <= 0
                   ? `<button class="btn goal-delete" type="button" data-goal-delete="${escapeHtml(
@@ -1689,6 +1784,14 @@
     setIfIdle("#currency-select", wallet.currency || "KES");
     setIfIdle("#low-balance-input", wallet.lowBalanceThreshold ?? 500);
     setIfIdle("#settings-autosave-percent", Number(wallet.autoSavePercent) || 0);
+    if (!wallet.referralCode) {
+      wallet.referralCode = `MW${String(user.id || uid("ref")).replace(/[^a-z0-9]/gi, "").slice(-10).toUpperCase()}`;
+      saveCurrentUser();
+    }
+    const referralUrl = new URL(window.location.href);
+    referralUrl.search = ""; referralUrl.hash = ""; referralUrl.searchParams.set("ref", wallet.referralCode);
+    setIfIdle("#referral-link", referralUrl.toString());
+    $("#referral-count").textContent = String(Number(wallet.referralCount) || 0);
     $("#alerts-toggle").checked = Boolean(wallet.alertsEnabled);
     const themeSwitch = $("#theme-toggle-switch");
     if (themeSwitch) themeSwitch.checked = state.theme === "dark";
@@ -2033,6 +2136,59 @@
     openDialog("payment-link-dialog");
   }
 
+  function openRequestMoneyDialog() {
+    if (guardGuestAction("request money from another Monte user")) return;
+    $("#request-money-form").reset();
+    $("#request-money-result").hidden = true;
+    $("#request-money-create-actions").hidden = false;
+    $("#request-money-qr").replaceChildren();
+    clearFormError("request-money-error");
+    openDialog("request-money-dialog");
+  }
+
+  function buildRequestMoneyLink() {
+    const user = state.user;
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("pay", user.email);
+    const amount = Number($("#request-money-amount").value);
+    if (Number.isFinite(amount) && amount > 0) url.searchParams.set("amount", String(amount));
+    const note = $("#request-money-note").value.trim();
+    if (note) url.searchParams.set("note", note);
+    return url.toString();
+  }
+
+  function handleRequestMoneySubmit(event) {
+    event.preventDefault();
+    clearFormError("request-money-error");
+    const amount = $("#request-money-amount").value.trim();
+    if (amount && (!Number.isInteger(Number(amount)) || Number(amount) < 10)) {
+      setFormError("request-money-error", "Enter a whole KES amount of at least 10, or leave it blank.");
+      return;
+    }
+    const url = buildRequestMoneyLink();
+    $("#request-money-url").value = url;
+    $("#request-money-result").hidden = false;
+    $("#request-money-create-actions").hidden = true;
+    const qr = $("#request-money-qr");
+    qr.replaceChildren();
+    if (window.QRCode) new window.QRCode(qr, { text: url, width: 192, height: 192, colorDark: "#10251e", colorLight: "#ffffff", correctLevel: window.QRCode.CorrectLevel?.M });
+    else qr.innerHTML = `<p class="notification-empty">QR generator is loading. Copy or share your link below.</p>`;
+  }
+
+  async function copyRequestMoneyLink() {
+    const url = $("#request-money-url").value;
+    try { await navigator.clipboard.writeText(url); showToast("Request link copied", "Share it with the person who will send you money.", "success"); }
+    catch { $("#request-money-url").select(); document.execCommand("copy"); showToast("Link ready", "Copy the selected request link.", "info"); }
+  }
+
+  function shareRequestMoneyLink() {
+    const text = `Send money to my Monte Wallet${$("#request-money-note").value.trim() ? `: ${$("#request-money-note").value.trim()}` : ""}`;
+    const href = `https://wa.me/?text=${encodeURIComponent(`${text} ${$("#request-money-url").value}`)}`;
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
   function updatePaymentLinkFeePreview() {
     const amount = Number($("#payment-link-amount")?.value);
     const fee = $("#payment-link-fee");
@@ -2152,10 +2308,30 @@
     });
   }
 
-  function openGoalDialog() {
+  function openGoalDialog(goalId = "") {
     $("#goal-form").reset();
     clearFormError("goal-error");
+    const goal = goalId ? state.user.wallet.goals.find((item) => item.id === goalId) : null;
+    $("#goal-edit-id").value = goal?.id || "";
+    $("#goal-name").value = goal?.name || "";
+    $("#goal-target").value = goal?.target ?? "";
+    $("#goal-target-date").value = goal?.targetDate || "";
+    $("#goal-target-date").min = new Date().toISOString().slice(0, 10);
+    $("#goal-title").textContent = goal ? "Edit savings goal" : "Create a savings goal";
+    $("#goal-submit").textContent = goal ? "Save changes" : "Create goal";
     openDialog("goal-dialog");
+  }
+
+  function openGoalUnlockDialog(goalId) {
+    const goal = state.user?.wallet?.goals?.find((item) => item.id === goalId);
+    if (!goal || Number(goal.saved) <= 0) return;
+    $("#goal-unlock-form").reset();
+    clearFormError("goal-unlock-error");
+    $("#goal-unlock-id").value = goal.id;
+    $("#goal-unlock-amount").max = String(goal.saved);
+    $("#goal-unlock-amount").value = Number(goal.saved).toFixed(2);
+    $("#goal-unlock-name").textContent = `${goal.name} · ${formatMoney(goal.saved)} available to unlock`;
+    openDialog("goal-unlock-dialog");
   }
 
   function openContributeDialog(goalId) {
@@ -2199,6 +2375,8 @@
     const contributeForm = $("#contribute-form");
     const methodForm = $("#method-form");
     const transferForm = $("#transfer-form");
+    const requestMoneyForm = $("#request-money-form");
+    const goalUnlockForm = $("#goal-unlock-form");
 
     authForm.addEventListener("submit", handleAuthSubmit);
     profileForm.addEventListener("submit", handleProfileSubmit);
@@ -2214,6 +2392,8 @@
     contributeForm.addEventListener("submit", handleContributeSubmit);
     methodForm.addEventListener("submit", handleMethodSubmit);
     transferForm?.addEventListener("submit", handleTransferSubmit);
+    requestMoneyForm?.addEventListener("submit", handleRequestMoneySubmit);
+    goalUnlockForm?.addEventListener("submit", handleGoalUnlockSubmit);
     $("#auth-autosave-select")?.addEventListener("change", (event) => {
       $("#auth-autosave-custom-row").hidden = event.target.value !== "custom";
     });
@@ -2222,6 +2402,27 @@
       renderActivity();
     });
     $("#download-statement")?.addEventListener("click", downloadMonthlyStatement);
+    $("#export-activity-csv")?.addEventListener("click", exportActivityCsv);
+    $("#activity-search")?.addEventListener("input", (event) => { state.activityQuery = event.target.value; renderActivity(); });
+    $("#notification-toggle")?.addEventListener("click", () => {
+      const popover = $("#notification-popover");
+      popover.hidden = !popover.hidden;
+      $("#notification-toggle").setAttribute("aria-expanded", String(!popover.hidden));
+    });
+    $("#notifications-mark-read")?.addEventListener("click", () => {
+      if (!state.user || state.isGuest) return;
+      state.user.wallet.notifications = (state.user.wallet.notifications || []).map((item) => ({ ...item, read: true }));
+      saveCurrentUser(); renderNotificationBell();
+    });
+    $("#request-money-copy")?.addEventListener("click", copyRequestMoneyLink);
+    $("#request-money-share")?.addEventListener("click", shareRequestMoneyLink);
+    $("#referral-copy")?.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($("#referral-link").value); showToast("Referral link copied", "Send it to a friend.", "success"); }
+      catch { $("#referral-link").select(); document.execCommand("copy"); showToast("Referral link ready", "Copy the selected invite link.", "info"); }
+    });
+    $("#referral-share")?.addEventListener("click", () => {
+      window.open(`https://wa.me/?text=${encodeURIComponent(`Join me on Monte Wallet: ${$("#referral-link").value}`)}`, "_blank", "noopener,noreferrer");
+    });
     $("#wallet-unlock-form")?.addEventListener("submit", handleWalletUnlock);
     $("#lock-wallet-now-btn")?.addEventListener("click", openWalletLockScreen);
 
@@ -2358,6 +2559,21 @@
       return;
     }
 
+    const notificationButton = event.target.closest("[data-notification-id]");
+    if (notificationButton) {
+      const notice = (state.user?.wallet.notifications || []).find((item) => item.id === notificationButton.dataset.notificationId);
+      if (notice) notice.read = true;
+      saveCurrentUser();
+      $("#notification-popover").hidden = true;
+      $("#notification-toggle").setAttribute("aria-expanded", "false");
+      renderNotificationBell();
+      switchView(notificationButton.dataset.notificationView || notice?.view || "activity");
+      return;
+    }
+
+    const repeatButton = event.target.closest("[data-repeat-id]");
+    if (repeatButton) { repeatTransaction(repeatButton.dataset.repeatId); return; }
+
     const receiptButton = event.target.closest("[data-open-receipt], [data-receipt]");
     if (receiptButton) {
       openReceipt(receiptButton.dataset.openReceipt || receiptButton.dataset.receipt);
@@ -2400,6 +2616,11 @@
       return;
     }
 
+    const goalEdit = event.target.closest("[data-goal-edit]");
+    if (goalEdit) { openGoalDialog(goalEdit.dataset.goalEdit); return; }
+    const goalUnlock = event.target.closest("[data-goal-unlock]");
+    if (goalUnlock) { openGoalUnlockDialog(goalUnlock.dataset.goalUnlock); return; }
+
     const goalDelete = event.target.closest("[data-goal-delete]");
     if (goalDelete) {
       deleteGoal(goalDelete.dataset.goalDelete);
@@ -2434,6 +2655,10 @@
       $("#transfer-form").reset();
       clearFormError("transfer-error");
       openDialog("transfer-dialog");
+      return;
+    }
+    if (name === "request-money") {
+      openRequestMoneyDialog();
       return;
     }
     if (name === "receive") {
@@ -2632,6 +2857,7 @@
           pinHash,
           autoSavePercent
         });
+        if (state.referralCode) newUserDraft.wallet.referredBy = state.referralCode.toUpperCase();
 
         // Email signups verify their email via 6-digit Brevo code before activating
         if (authProvider !== "google") {
@@ -2672,6 +2898,7 @@
             authProvider,
             pinHash,
             wallet: newUserDraft.wallet,
+            referralCode: state.referralCode,
             remote: Boolean(sendRes.ok && sendRes.data?.ok),
             localCode: localFallbackCode
           };
@@ -2699,7 +2926,8 @@
             country,
             authProvider,
             pinHash,
-            wallet: user.wallet
+            wallet: user.wallet,
+            referralCode: state.referralCode
           },
           timeoutMs: 8_000
         });
@@ -2810,6 +3038,10 @@
       createdAt: new Date().toISOString(),
       wallet: {
         balance: 0,
+        referralCode: `MW${String(uid("ref")).replace(/[^a-z0-9]/gi, "").slice(-10).toUpperCase()}`,
+        referredBy: "",
+        referralCount: 0,
+        notifications: [],
         autoSavePercent: Math.max(0, Math.min(50, Number(autoSavePercent) || 0)),
         billsBudget: 0,
         currency: "KES",
@@ -2935,7 +3167,8 @@
             country: pending.country,
             authProvider: pending.authProvider,
             pinHash: pending.pinHash,
-            wallet: pending.wallet
+            wallet: pending.wallet,
+            referralCode: pending.referralCode
           },
           timeoutMs: 12_000
         });
@@ -2954,6 +3187,14 @@
       }
 
       const users = loadUsers();
+      if (!pending.remote && pending.referralCode) {
+        const referrer = Object.values(users).find((item) => String(item.wallet?.referralCode || "").toUpperCase() === pending.referralCode.toUpperCase());
+        if (referrer && referrer.email !== pending.email) {
+          referrer.wallet.referralCount = Math.max(0, Number(referrer.wallet.referralCount) || 0) + 1;
+          users[referrer.email.toLowerCase()] = referrer;
+          user.wallet.referredBy = pending.referralCode.toUpperCase();
+        }
+      }
       users[pending.email] = user;
       writeUsers(users);
       state.pendingSignup = null;
@@ -3747,18 +3988,50 @@
       return;
     }
 
-    state.user.wallet.goals.push({
-      id: uid("goal"),
-      name,
-      target: targetResult.value,
-      saved: 0,
-      createdAt: new Date().toISOString()
-    });
+    const editingId = $("#goal-edit-id").value;
+    const existingGoal = editingId ? state.user.wallet.goals.find((item) => item.id === editingId) : null;
+    if (existingGoal && targetResult.value < Number(existingGoal.saved || 0)) {
+      setFormError("goal-error", "The target cannot be lower than the amount already saved.");
+      return;
+    }
+    if (existingGoal) {
+      existingGoal.name = name;
+      existingGoal.target = targetResult.value;
+      existingGoal.targetDate = $("#goal-target-date").value || "";
+    } else {
+      state.user.wallet.goals.push({
+        id: uid("goal"), name, target: targetResult.value, saved: 0,
+        targetDate: $("#goal-target-date").value || "", createdAt: new Date().toISOString()
+      });
+    }
 
     saveCurrentUser();
     $("#goal-dialog").close();
     renderAll();
-    showToast("Savings goal created", `${name} is ready for its first contribution.`, "success");
+    showToast(existingGoal ? "Savings goal updated" : "Savings goal created", existingGoal ? `${name} changes were saved.` : `${name} is ready for its first contribution.`, "success");
+  }
+
+  async function handleGoalUnlockSubmit(event) {
+    event.preventDefault();
+    clearFormError("goal-unlock-error");
+    const amount = Number($("#goal-unlock-amount").value);
+    const pin = $("#goal-unlock-pin").value.trim();
+    if (!Number.isFinite(amount) || amount <= 0) return setFormError("goal-unlock-error", "Enter an amount greater than zero.");
+    if (!isPin(pin)) return setFormError("goal-unlock-error", "Enter your 4-digit PIN.");
+    const submit = $("#goal-unlock-form button[type='submit']");
+    submit.disabled = true;
+    try {
+      if (!(await ensureBackendAuthToken())) throw new Error("Please log out and log in again to verify your PIN securely.");
+      const pinHash = await hashPin(pin);
+      const response = await apiFetch("/api/wallet/goals/unlock", { method: "POST", body: { goalId: $("#goal-unlock-id").value, amount, pinHash }, timeoutMs: 12000 });
+      if (!response.ok || !response.data?.user) throw new Error(response.data?.error || "Could not unlock savings.");
+      state.user = response.data.user;
+      const users = loadUsers(); users[state.user.email.toLowerCase()] = state.user; writeUsers(users);
+      $("#goal-unlock-dialog").close(); renderAll();
+      showToast("Savings unlocked", `${formatMoney(amount)} was moved to your wallet.`, "success");
+    } catch (error) {
+      setFormError("goal-unlock-error", error.message || "Could not unlock savings.");
+    } finally { submit.disabled = false; }
   }
 
   function handleContributeSubmit(event) {
@@ -4346,6 +4619,22 @@
     for (let i = 1; i < offsets.length; i += 1) pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
     pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
     return new Blob([pdf], { type: "application/pdf" });
+  }
+
+  function exportActivityCsv() {
+    if (!state.user || state.isGuest) { showToast("CSV unavailable", "Sign in to export your activity.", "info"); return; }
+    const rows = state.activityResults || [];
+    if (!rows.length) { showToast("No matching activity", "Adjust the month, filter, or search before exporting.", "info"); return; }
+    const columns = ["Date", "Title", "Type", "Direction", "Amount (KES)", "Fee (KES)", "Status", "Reference", "Method", "Phone", "Email", "Note"];
+    const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const lines = [columns, ...rows.map((tx) => [tx.date, tx.title, TYPE_LABELS[tx.type] || tx.type, tx.direction, Number(tx.amount || 0).toFixed(2), Number(tx.serviceFee || 0).toFixed(2), tx.status, tx.reference, tx.method, tx.phone, tx.recipientEmail || tx.senderEmail || "", tx.note])];
+    try {
+      const blob = new Blob([`\ufeff${lines.map((row) => row.map(csvCell).join(",")).join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = `monte-wallet-activity-${state.activityMonth || monthKey()}.csv`;
+      document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("CSV exported", `${rows.length} transaction${rows.length === 1 ? "" : "s"} downloaded.`, "success");
+    } catch (error) { console.error("Activity CSV export failed", error); showToast("CSV could not be exported", "Please try again.", "error"); }
   }
 
   function downloadMonthlyStatement() {

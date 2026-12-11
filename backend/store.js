@@ -218,6 +218,24 @@ export async function getUserByIdentifier(identifier) {
   return Object.values(store).find(matchesPhone) || null;
 }
 
+export async function getUserByReferralCode(code) {
+  const target = String(code || "").trim().toUpperCase();
+  if (!target) return null;
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(`monte_wallets?wallet->>referralCode=eq.${encodeURIComponent(target)}&select=*&limit=1`);
+      lastStorageMode = "supabase";
+      return Array.isArray(rows)
+        ? rows.map(rowToUser).find((user) => String(user.wallet?.referralCode || "").toUpperCase() === target) || null
+        : null;
+    } catch (err) {
+      console.warn("[store] Supabase referral lookup failed, falling back to local JSON:", err.message);
+    }
+  }
+  const store = await readLocalStore();
+  return Object.values(store).find((user) => String(user?.wallet?.referralCode || "").toUpperCase() === target) || null;
+}
+
 export async function deleteUserByEmail(email) {
   const key = String(email || "").trim().toLowerCase();
   if (!key) return false;

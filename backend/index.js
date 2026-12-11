@@ -13,6 +13,7 @@ import {
   getStorageMode,
   getUserByEmail,
   getUserByIdentifier,
+  getUserByReferralCode,
   normalizePhoneDigits,
   reserveWalletWithdrawal,
   saveUser,
@@ -282,6 +283,10 @@ function defaultWallet(wallet = {}, phone = "") {
     currency: wallet.currency || "KES",
     lowBalanceThreshold: Number(wallet.lowBalanceThreshold ?? 500),
     alertsEnabled: wallet.alertsEnabled !== false,
+    referralCode: String(wallet.referralCode || "").trim().toUpperCase(),
+    referredBy: String(wallet.referredBy || "").trim().toUpperCase(),
+    referralCount: Math.max(0, Number(wallet.referralCount) || 0),
+    notifications: Array.isArray(wallet.notifications) ? wallet.notifications.slice(0, 100) : [],
     methods,
     bills: Array.isArray(wallet.bills) ? wallet.bills : [],
     goals: Array.isArray(wallet.goals) ? wallet.goals : [],
@@ -442,6 +447,33 @@ app.post("/api/emails/welcome", async (req, res) => {
 
 const signupVerificationCodes = new Map();
 
+function makeReferralCode(userId) {
+  return `MW${crypto.createHash("sha256").update(String(userId)).digest("hex").slice(0, 10).toUpperCase()}`;
+}
+
+async function attachReferral(user, rawCode) {
+  user.wallet.referralCode = makeReferralCode(user.id);
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{4,32}$/.test(code)) return user;
+  const referrer = await getUserByReferralCode(code);
+  if (!referrer || referrer.id === user.id || referrer.email === user.email) return user;
+  user.wallet.referredBy = code;
+  return user;
+}
+
+async function incrementReferralCount(code, newUser) {
+  if (!code) return;
+  try {
+    const referrer = await getUserByReferralCode(code);
+    if (!referrer || referrer.id === newUser.id || referrer.email === newUser.email) return;
+    referrer.wallet = defaultWallet(referrer.wallet, referrer.phone);
+    referrer.wallet.referralCount = Math.max(0, Number(referrer.wallet.referralCount) || 0) + 1;
+    await saveUser(referrer);
+  } catch (err) {
+    console.warn("Could not update referral counter:", err.message);
+  }
+}
+
 app.post("/api/wallet/send-verification", async (req, res) => {
   try {
     const email = normalizeEmail(req.body?.email);
@@ -527,7 +559,10 @@ app.post("/api/wallet/verify-signup", async (req, res) => {
       wallet: defaultWallet({}, phone)
     };
 
+    await attachReferral(user, req.body?.referralCode);
+
     const saved = await saveUser(user);
+    await incrementReferralCount(saved.wallet?.referredBy, saved);
     const token = signToken({ id: saved.id, email: saved.email });
     sendWelcomeEmail({ email: saved.email, name: saved.fullName }).catch(() => {});
     return res.status(201).json({ ok: true, token, user: saved });
@@ -580,7 +615,10 @@ app.post("/api/wallet/signup", async (req, res) => {
       wallet: defaultWallet({}, phone)
     };
 
+    await attachReferral(user, req.body?.referralCode);
+
     const saved = await saveUser(user);
+    await incrementReferralCount(saved.wallet?.referredBy, saved);
     const token = signToken({ id: saved.id, email: saved.email });
     return res.status(201).json({ ok: true, token, user: saved });
   } catch (err) {
@@ -628,6 +666,47 @@ app.post("/api/wallet/verify-pin", requireWalletAuth, async (req, res) => {
   } catch (err) {
     console.error("POST /api/wallet/verify-pin failed:", err.message);
     return res.status(500).json({ ok: false, error: "Could not verify PIN." });
+  }
+});
+
+app.post("/api/wallet/goals/unlock", requireWalletAuth, async (req, res) => {
+  const email = normalizeEmail(req.walletAuth.email);
+  try {
+    const goalId = String(req.body?.goalId || "").trim();
+    const amount = Number(req.body?.amount);
+    const pinHash = String(req.body?.pinHash || "").trim();
+    let outcome;
+    await withWithdrawalLock(email, async () => {
+      const user = await getUserByEmail(email);
+      if (!user) { outcome = { error: "not_found" }; return; }
+      if (!pinHash || !safeEqual(pinHash, user.pinHash)) { outcome = { error: "pin" }; return; }
+      const wallet = defaultWallet(user.wallet, user.phone);
+      const goal = wallet.goals.find((item) => item.id === goalId);
+      if (!goal) { outcome = { error: "goal" }; return; }
+      const saved = Number(goal.saved || 0);
+      if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100 || amount > saved) { outcome = { error: "amount" }; return; }
+      const timestamp = new Date().toISOString();
+      const transaction = {
+        id: `tx_${crypto.randomUUID()}`, reference: `MW-UNLOCK-${crypto.randomUUID().slice(0, 12).toUpperCase()}`,
+        type: "transfer", direction: "internal", title: `Savings goal unlocked • ${goal.name}`,
+        amount, method: "Savings goal", category: "Savings transfer", note: "PIN-protected savings returned to wallet.",
+        status: "Completed", date: timestamp
+      };
+      goal.saved = Math.round((saved - amount) * 100) / 100;
+      wallet.balance = Math.round((Number(wallet.balance || 0) + amount) * 100) / 100;
+      wallet.transactions = [transaction, ...(wallet.transactions || [])].slice(0, 120);
+      const updated = await syncWalletUser({ ...user, wallet }, user.email);
+      outcome = { user: updated, transaction };
+    });
+    if (outcome?.error === "pin") return res.status(401).json({ ok: false, error: "Incorrect transaction PIN." });
+    if (outcome?.error === "not_found") return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    if (outcome?.error === "goal") return res.status(404).json({ ok: false, error: "Savings goal not found." });
+    if (outcome?.error === "amount") return res.status(400).json({ ok: false, error: "Enter an amount up to the savings available in this goal." });
+    if (!outcome) return res.status(500).json({ ok: false, error: "Could not unlock savings." });
+    return res.json({ ok: true, user: outcome.user, transaction: outcome.transaction });
+  } catch (err) {
+    console.error("POST /api/wallet/goals/unlock failed:", err.message);
+    return res.status(err.status || 500).json({ ok: false, error: err.message || "Could not unlock savings." });
   }
 });
 

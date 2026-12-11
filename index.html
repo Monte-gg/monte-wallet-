@@ -389,6 +389,15 @@
 
         <div class="topbar-actions">
           <span class="sync-chip" id="top-sync-chip"><span class="sync-dot"></span> Cloud sync</span>
+          <div class="notification-wrap">
+            <button class="icon-btn notification-toggle" type="button" id="notification-toggle" aria-label="Notifications" aria-expanded="false" aria-controls="notification-popover">
+              <svg class="icon"><use href="#icon-bell"></use></svg><span class="notification-count" id="notification-count" hidden>0</span>
+            </button>
+            <section class="notification-popover" id="notification-popover" hidden aria-label="Notifications">
+              <div class="notification-heading"><strong>Notifications</strong><button type="button" class="text-button" id="notifications-mark-read">Mark all as read</button></div>
+              <div class="notification-list" id="notifications-list"></div>
+            </section>
+          </div>
           <button class="icon-btn theme-toggle-btn" type="button" data-theme-toggle aria-label="Toggle dark and light theme" title="Toggle theme">
             <svg class="icon icon-sun"><use href="#icon-sun"></use></svg>
             <svg class="icon icon-moon"><use href="#icon-moon"></use></svg>
@@ -456,7 +465,7 @@
                   <span class="quick-icon"><svg class="icon"><use href="#icon-swap"></use></svg></span>
                   <span>Send to Monte User</span>
                 </button>
-                <button class="quick-action" type="button" data-open-dialog="request-deposit">
+                <button class="quick-action" type="button" data-open-dialog="request-money">
                   <span class="quick-icon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
                   <span>Request</span>
                 </button>
@@ -538,6 +547,7 @@
                 <div class="activity-export-tools">
                   <label class="field activity-month-field"><span class="sr-only">Statement month</span><input type="month" id="activity-month" aria-label="Select statement month" /></label>
                   <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
+                  <button class="btn btn-soft btn-small" type="button" id="export-activity-csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
                 </div>
                 <div class="filter-tabs" role="group" aria-label="Filter transactions">
                   <button class="filter-tab is-active" type="button" data-activity-filter="all">All</button>
@@ -546,6 +556,7 @@
                   <button class="filter-tab" type="button" data-activity-filter="internal">Transfers</button>
                 </div>
               </div>
+              <label class="field activity-search-field"><span class="sr-only">Search activity</span><input type="search" id="activity-search" placeholder="Search title, reference, contact, method or note" aria-label="Search transactions" /></label>
               <div class="transaction-list" id="activity-list"></div>
             </section>
           </section>
@@ -803,6 +814,12 @@
                   <button class="btn btn-dark" type="submit">Save settings</button>
                 </form>
               </section>
+              <section class="panel settings-card referral-card" id="referral-card">
+                <div class="panel-heading compact"><div><span class="panel-kicker">Invite your people</span><h2>Referral &amp; invites</h2></div><span class="settings-icon"><svg class="icon"><use href="#icon-user"></use></svg></span></div>
+                <p class="form-hint">Share your personal invite link with friends.</p>
+                <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
+                <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
+              </section>
             </div>
 
             <div class="settings-footer">
@@ -954,6 +971,26 @@
       <p class="form-error" id="transfer-error" role="alert" hidden></p>
       <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" id="transfer-submit" type="submit">Send money</button></div>
     </form>
+  </dialog>
+
+  <dialog class="dialog request-money-dialog" id="request-money-dialog" aria-labelledby="request-money-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+    <h2 id="request-money-title">Request money</h2>
+    <p class="dialog-subtitle">Share your link so another Monte user can send money to your wallet.</p>
+    <form id="request-money-form" class="stack-form" novalidate>
+      <label class="field"><span>Amount <small>(optional)</small></span><span class="money-input"><span>KES</span><input type="number" id="request-money-amount" min="10" step="1" placeholder="Any amount" /></span></label>
+      <label class="field"><span>Note <small>(optional)</small></span><input type="text" id="request-money-note" maxlength="120" placeholder="What is this for?" /></label>
+      <div class="request-link-result" id="request-money-result" hidden><label class="field"><span>Shareable link</span><input id="request-money-url" type="url" readonly /></label><div class="request-qr" id="request-money-qr" aria-label="QR code for request link"></div><div class="dialog-actions"><button class="btn btn-soft" type="button" id="request-money-copy">Copy link</button><button class="btn btn-primary" type="button" id="request-money-share">Share on WhatsApp</button></div></div>
+      <p class="form-error" id="request-money-error" role="alert" hidden></p>
+      <div class="dialog-actions" id="request-money-create-actions"><button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Create request link</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="goal-unlock-dialog" aria-labelledby="goal-unlock-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span><h2 id="goal-unlock-title">Unlock to wallet</h2><p class="dialog-subtitle" id="goal-unlock-name">Move savings back to your available balance.</p>
+    <form id="goal-unlock-form" class="stack-form" novalidate><input type="hidden" id="goal-unlock-id" /><label class="field"><span>Amount</span><span class="money-input"><span>KES</span><input type="number" id="goal-unlock-amount" min="0.01" step="0.01" required /></span></label><label class="field"><span>4-digit PIN</span><input type="password" id="goal-unlock-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required /></label><p class="form-error" id="goal-unlock-error" role="alert" hidden></p><div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Unlock funds</button></div></form>
   </dialog>
 
   <dialog class="dialog wallet-lock-dialog" id="wallet-lock-dialog" aria-labelledby="wallet-lock-title">
@@ -1288,6 +1325,7 @@
     <p class="dialog-subtitle">Give this goal a name and a target. You can add money whenever you are ready.</p>
 
     <form id="goal-form" class="stack-form" novalidate>
+      <input type="hidden" id="goal-edit-id" />
       <label class="field">
         <span>Goal name</span>
         <input type="text" id="goal-name" maxlength="60" placeholder="e.g. Emergency fund" required />
@@ -1301,12 +1339,17 @@
         </span>
       </label>
 
+      <label class="field">
+        <span>Target date <small>(optional)</small></span>
+        <input type="date" id="goal-target-date" />
+      </label>
+
       <p class="form-hint">Locked savings are separate from your available balance and bills budget.</p>
       <p class="form-error" id="goal-error" role="alert" hidden></p>
 
       <div class="dialog-actions">
         <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
-        <button class="btn btn-primary" type="submit">Create goal</button>
+        <button class="btn btn-primary" type="submit" id="goal-submit">Create goal</button>
       </div>
     </form>
   </dialog>
@@ -1471,6 +1514,7 @@
   <!-- Toast messages appear here. -->
   <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
   <script src="app.js" defer></script>
 </body>

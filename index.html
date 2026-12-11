@@ -728,9 +728,12 @@
                       <input type="password" id="confirm-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits" required />
                     </label>
                   </div>
-                  <p class="form-hint">Your PIN is hashed before it is stored in localStorage.</p>
+                  <p class="form-hint">Your PIN is hashed before it is stored in localStorage. Wallets lock after 5 minutes of inactivity.</p>
                   <p class="form-error" id="pin-error" role="alert" hidden></p>
-                  <button class="btn btn-dark" type="submit">Update PIN</button>
+                  <div class="settings-footer-actions">
+                    <button class="btn btn-dark" type="submit">Update PIN</button>
+                    <button class="btn btn-soft btn-small" type="button" id="lock-wallet-now-btn">Lock wallet now</button>
+                  </div>
                 </form>
               </section>
 

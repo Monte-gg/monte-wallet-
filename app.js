@@ -1056,13 +1056,24 @@
     if (state.inactivityTimer) window.clearTimeout(state.inactivityTimer);
     if (!state.user || state.isGuest || state.isWalletLocked) return;
     state.inactivityTimer = window.setTimeout(() => {
-      state.isWalletLocked = true;
-      const dialog = $("#wallet-lock-dialog");
-      if (dialog && !dialog.open) dialog.showModal();
-      $("#wallet-unlock-form")?.reset();
-      clearFormError("wallet-unlock-error");
-      $("#wallet-unlock-pin")?.focus();
+      state.inactivityTimer = null;
+      openWalletLockScreen();
     }, 5 * 60 * 1000);
+  }
+
+  function openWalletLockScreen() {
+    if (!state.user || state.isGuest) {
+      showToast("Sign in to lock your wallet", "Wallet locking is available for signed-in accounts.", "info");
+      return;
+    }
+    if (state.inactivityTimer) window.clearTimeout(state.inactivityTimer);
+    state.inactivityTimer = null;
+    state.isWalletLocked = true;
+    const dialog = $("#wallet-lock-dialog");
+    if (dialog && !dialog.open) dialog.showModal();
+    $("#wallet-unlock-form")?.reset();
+    clearFormError("wallet-unlock-error");
+    window.setTimeout(() => $("#wallet-unlock-pin")?.focus(), 0);
   }
 
   async function handleWalletUnlock(event) {
@@ -2212,6 +2223,7 @@
     });
     $("#download-statement")?.addEventListener("click", downloadMonthlyStatement);
     $("#wallet-unlock-form")?.addEventListener("submit", handleWalletUnlock);
+    $("#lock-wallet-now-btn")?.addEventListener("click", openWalletLockScreen);
 
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
     $("#payment-link-amount")?.addEventListener("input", updatePaymentLinkFeePreview);
@@ -4337,18 +4349,35 @@
   }
 
   function downloadMonthlyStatement() {
-    if (!state.user || state.isGuest) return;
-    const month = $("#activity-month")?.value || monthKey();
-    const blob = buildMonthlyStatementPdfBlob(state.user, month);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `monte-wallet-statement-${month}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Statement downloaded", `Your ${month} statement is ready as a PDF.`, "success");
+    if (!state.user || state.isGuest) {
+      showToast("Statement unavailable", "Sign in to download a monthly wallet statement.", "info");
+      return;
+    }
+    const month = /^\d{4}-\d{2}$/.test($("#activity-month")?.value || "")
+      ? $("#activity-month").value
+      : monthKey();
+    const transactions = state.user.wallet?.transactions || [];
+    if (!transactions.some((tx) => monthKey(new Date(tx.date)) === month)) {
+      showToast("No activity this month", `There are no transactions to include in the ${month} statement.`, "info");
+      return;
+    }
+    let url;
+    try {
+      const blob = buildMonthlyStatementPdfBlob(state.user, month);
+      url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `monte-wallet-statement-${month}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Statement downloaded", `Your ${month} statement is ready as a PDF.`, "success");
+    } catch (error) {
+      if (url) URL.revokeObjectURL(url);
+      console.error("Monthly statement export failed", error);
+      showToast("Statement could not be downloaded", "Please try again.", "error");
+    }
   }
 
   function downloadReceiptById(transactionId) {

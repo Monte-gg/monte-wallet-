@@ -346,6 +346,7 @@
           <svg class="icon"><use href="#icon-receipt"></use></svg>
           <span>Receipts</span>
         </button>
+        <p class="side-label account-nav-label">Account</p>
         <button class="nav-item" type="button" data-view="profile">
           <svg class="icon"><use href="#icon-user"></use></svg>
           <span>Profile</span>
@@ -447,7 +448,7 @@
               <div class="balance-card-glow"></div>
               <div class="balance-top">
                 <div>
-                  <p class="balance-label">Available balance <span class="currency-chip" id="currency-chip">KES</span></p>
+                  <p class="balance-label">Available balance <span class="currency-chip" id="currency-chip">KES</span><button class="privacy-toggle" type="button" id="privacy-toggle" aria-label="Hide balances" aria-pressed="false" title="Hide balances">◉</button></p>
                   <h2 class="balance-amount" id="balance-display">KES 0.00</h2>
                   <p class="balance-note" id="balance-note">Your money is ready when you are.</p>
                 </div>
@@ -477,6 +478,11 @@
                   <span class="quick-icon"><svg class="icon"><use href="#icon-receipt"></use></svg></span>
                   <span>Pay bills</span>
                 </button>
+              </div>
+
+              <div class="quick-send-row" id="quick-send-row" hidden>
+                <span class="mini-label">Quick send</span>
+                <div class="quick-send-contacts" id="quick-send-contacts"></div>
               </div>
 
               <div class="balance-foot">
@@ -509,6 +515,11 @@
                   <button class="btn btn-soft btn-full" type="button" data-view="savings">Open savings</button>
                 </section>
               </div>
+              <section class="panel monthly-cashflow" aria-label="Monthly cashflow">
+                <div class="cashflow-heading"><strong>This month</strong><span id="cashflow-total">Money In KES 0.00 · Money Out KES 0.00</span></div>
+                <div class="cashflow-track" aria-hidden="true"><span id="cashflow-in-bar"></span><span id="cashflow-out-bar"></span></div>
+                <div class="cashflow-legend"><span><i class="cashflow-dot income"></i>Money In <strong id="cashflow-in">KES 0.00</strong></span><span><i class="cashflow-dot expense"></i>Money Out <strong id="cashflow-out">KES 0.00</strong></span></div>
+              </section>
               <section class="panel recent-panel">
                 <div class="panel-heading">
                   <div>
@@ -549,6 +560,8 @@
                 </div>
                 <div class="activity-export-tools">
                   <label class="field activity-month-field"><span class="sr-only">Statement month</span><input type="month" id="activity-month" aria-label="Select statement month" /></label>
+                  <label class="field activity-date-field"><span class="sr-only">From date</span><input type="date" id="activity-from" aria-label="From date" /></label>
+                  <label class="field activity-date-field"><span class="sr-only">To date</span><input type="date" id="activity-to" aria-label="To date" /></label>
                   <button class="btn btn-soft btn-small" type="button" id="download-statement"><svg class="icon"><use href="#icon-download"></use></svg> Download Statement (PDF)</button>
                   <button class="btn btn-soft btn-small" type="button" id="export-activity-csv"><svg class="icon"><use href="#icon-download"></use></svg> Export CSV</button>
                 </div>
@@ -568,8 +581,6 @@
           <section class="view" id="view-bills" hidden>
             <div class="view-intro">
               <div>
-                <span class="kicker">Put bills in their own corner</span>
-                <h2>Bills budget &amp; automatic payments</h2>
                 <p>Move money into the bills budget. When a bill is due, Monte Wallet pays it if the budget can cover it.</p>
               </div>
               <button class="btn btn-primary" type="button" data-open-dialog="allocate">
@@ -650,6 +661,13 @@
                 <label class="field receipts-search-field">
                   <input type="search" id="receipts-search" placeholder="Search by reference, title or method..." />
                 </label>
+                <div class="receipt-filter-chips" role="group" aria-label="Filter receipts by type">
+                  <button class="filter-tab is-active" type="button" data-receipt-filter="all">All</button>
+                  <button class="filter-tab" type="button" data-receipt-filter="deposit">Deposits</button>
+                  <button class="filter-tab" type="button" data-receipt-filter="withdrawal">Withdrawals</button>
+                  <button class="filter-tab" type="button" data-receipt-filter="bill">Bills</button>
+                  <button class="filter-tab" type="button" data-receipt-filter="savings">Savings</button>
+                </div>
               </div>
               <div class="receipts-grid" id="receipts-list"></div>
             </section>
@@ -709,6 +727,7 @@
                     <label class="field">
                       <span>Phone number</span>
                       <input type="tel" id="profile-phone" autocomplete="tel" maxlength="30" placeholder="e.g. +254 712 345 678" />
+                      <span class="mpesa-verified-badge" id="mpesa-verified-badge" hidden>✓ Verified M-Pesa</span>
                     </label>
                   </div>
                   <p class="form-hint">Member since <span id="profile-since">today</span></p>
@@ -753,6 +772,11 @@
                 <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
                 <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
               </section>
+              <section class="panel settings-card sessions-card" id="sessions-card">
+                <div class="panel-heading compact"><div><span class="panel-kicker">Account security</span><h2>Active sessions &amp; login history</h2></div></div>
+                <div class="login-history-list" id="login-history-list"></div>
+                <button class="btn btn-outline btn-small" id="logout-all-devices" type="button">Log out all devices</button>
+              </section>
             </div>
 
             <div class="settings-footer">
@@ -772,8 +796,6 @@
           <section class="view" id="view-settings" hidden>
             <div class="view-intro">
               <div>
-                <span class="kicker">Make it work for you</span>
-                <h2>Wallet &amp; payment settings</h2>
                 <p>Manage your wallet preferences and M-Pesa payment method.</p>
               </div>
             </div>
@@ -808,6 +830,27 @@
                     <input type="number" id="settings-autosave-percent" min="0" max="50" step="1" value="0" />
                     <small>Automatically lock this percentage of each confirmed deposit into savings. Choose 0–50%.</small>
                   </label>
+
+                  <label class="field">
+                    <span>Auto-Lock Timer</span>
+                    <select id="auto-lock-minutes"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="0">Never</option></select>
+                    <small>Choose how long the wallet can be inactive before it asks for your PIN.</small>
+                  </label>
+
+                  <label class="switch-row"><span><strong>Round-Up Auto-Save</strong><small>Round each confirmed deposit up into a savings goal.</small></span><input type="checkbox" id="roundup-enabled" /><span class="switch-track" aria-hidden="true"></span></label>
+                  <div class="field-row">
+                    <label class="field"><span>Round up to</span><select id="roundup-step"><option value="50">Nearest KES 50</option><option value="100">Nearest KES 100</option></select></label>
+                    <label class="field"><span>Save into</span><select id="roundup-goal"><option value="">Choose a goal</option></select></label>
+                  </div>
+
+                  <div class="email-alert-settings">
+                    <span class="panel-kicker">Brevo email alerts</span>
+                    <label class="switch-row"><span><strong>Login alerts</strong></span><input type="checkbox" data-email-alert="loginAlerts" /><span class="switch-track" aria-hidden="true"></span></label>
+                    <label class="switch-row"><span><strong>Deposit confirmations</strong></span><input type="checkbox" data-email-alert="depositConfirmations" /><span class="switch-track" aria-hidden="true"></span></label>
+                    <label class="switch-row"><span><strong>Withdrawal alerts</strong></span><input type="checkbox" data-email-alert="withdrawalAlerts" /><span class="switch-track" aria-hidden="true"></span></label>
+                    <label class="switch-row"><span><strong>Bill due reminders</strong></span><input type="checkbox" data-email-alert="billDueReminders" /><span class="switch-track" aria-hidden="true"></span></label>
+                  </div>
+                  <div class="withdrawal-policy-card"><strong id="daily-withdrawal-status">1st B2C withdrawal today: checking…</strong><p id="withdrawal-tier-preview">ProwlPay fee tiers: KES 2 (1–100), 8 (101–500), 12 (501–1,000), 15 (1,001–5,000), 30 (5,001+). First withdrawal each EAT day is free.</p></div>
 
                   <label class="switch-row">
                     <span>
@@ -1264,11 +1307,13 @@
     <form id="bill-form" class="stack-form" novalidate>
       <input type="hidden" id="bill-id" />
 
+      <label class="field"><span>Kenyan biller preset</span><select id="bill-preset"><option value="">Choose a preset (optional)</option><option value="kplc">KPLC Tokens</option><option value="fiber">Safaricom Home Fiber</option><option value="zuku">Zuku / Faiba</option><option value="water">Nairobi Water</option><option value="rent">Rent</option></select></label>
       <label class="field">
         <span>Bill name</span>
         <input type="text" id="bill-name" maxlength="60" placeholder="e.g. Electricity token" required />
       </label>
 
+      <label class="field"><span>Category</span><select id="bill-category"><option value="other">Other</option><option value="electricity">Electricity</option><option value="internet">Internet</option><option value="water">Water</option><option value="rent">Rent</option></select></label>
       <label class="field">
         <span>Amount</span>
         <span class="money-input">
@@ -1315,6 +1360,7 @@
         </div>
       </label>
 
+      <label class="switch-row"><span><strong>Auto-Pay on Due Date</strong><small>Pay automatically from your Bills Budget when due.</small></span><input type="checkbox" id="bill-auto-pay" checked /><span class="switch-track" aria-hidden="true"></span></label>
       <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month. Selected day: <strong id="bill-due-day-label">None</strong></p>
       <p class="form-error" id="bill-error" role="alert" hidden></p>
 
@@ -1455,7 +1501,14 @@
       <button class="btn btn-dark" type="button" id="print-receipt">
         <svg class="icon"><use href="#icon-print"></use></svg> Print
       </button>
+      <button class="btn btn-soft" type="button" id="share-receipt">Share receipt</button>
     </div>
+  </dialog>
+
+  <dialog class="dialog" id="transaction-detail-dialog" aria-labelledby="transaction-detail-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg class="icon"><use href="#icon-close"></use></svg></button>
+    <div id="transaction-detail-content"></div>
+    <div class="dialog-actions"><button class="btn btn-soft" type="button" data-close-dialog>Close</button><button class="btn btn-dark" type="button" id="transaction-detail-receipt">Open receipt</button></div>
   </dialog>
 
   <!-- =========================================================

@@ -5384,3 +5384,95 @@ html[data-theme="dark"] .mpesa-fee-card {
   background: rgb(11 46 37 / 24%);
   background-clip: padding-box;
 }
+
+/* Section upgrades: keep new controls compact within existing cards. */
+.balance-label { display: flex; align-items: center; gap: 8px; }
+.privacy-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  color: inherit;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.side-nav .account-nav-label {
+  width: 100%;
+  margin: 15px 0 6px;
+  padding: 15px 12px 0;
+  border-top: 1px solid rgb(255 255 255 / 9%);
+}
+
+.quick-send-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.quick-send-row[hidden] { display: none; }
+.quick-send-row > .mini-label { flex: 0 0 auto; margin: 0; color: rgb(255 255 255 / 64%); }
+.quick-send-contacts { display: flex; flex: 1 1 auto; min-width: 0; gap: 7px; overflow-x: auto; }
+.quick-send-contact { display: grid; gap: 2px; min-width: 104px; max-width: 160px; padding: 7px 10px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 10px; background: rgb(255 255 255 / 8%); color: #fff; text-align: left; cursor: pointer; }
+.quick-send-contact span { color: rgb(255 255 255 / 55%); font-size: 9px; }
+.quick-send-contact strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+
+.monthly-cashflow { padding: 16px 20px; }
+.cashflow-heading, .cashflow-legend, .cashflow-legend > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.cashflow-heading { font-size: 11px; }
+.cashflow-heading > span { color: var(--muted); font-size: 10px; text-align: right; }
+.cashflow-track { display: flex; height: 7px; gap: 3px; margin: 12px 0 9px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.cashflow-track span { min-width: 2px; height: 100%; border-radius: inherit; transition: width 180ms ease; }
+#cashflow-in-bar { background: var(--green); }
+#cashflow-out-bar { background: var(--coral); }
+.cashflow-legend { justify-content: flex-start; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
+.cashflow-legend > span { justify-content: flex-start; }
+.cashflow-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.cashflow-dot.expense { background: var(--coral); }
+.cashflow-legend strong { color: var(--ink); }
+
+.activity-date-field { flex: 0 1 145px; min-width: 120px; max-width: 160px; margin: 0; }
+.activity-date-field input { min-width: 0; }
+.transaction-row[data-transaction-id] { cursor: pointer; }
+.transaction-row[data-transaction-id]:hover { background: color-mix(in srgb, var(--green-soft) 45%, transparent); }
+.transaction-row[data-transaction-id]:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.transaction-detail-lines { display: grid; gap: 0; margin: 18px 0 6px; }
+.transaction-detail-lines > div { display: grid; grid-template-columns: minmax(100px, .75fr) minmax(0, 1.25fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.transaction-detail-lines span { color: var(--muted); }
+.transaction-detail-lines strong { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.detail-status { display: inline-flex; margin-top: 8px; padding: 5px 9px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 750; }
+
+.profile-grid { align-items: stretch; }
+.profile-grid > #sessions-card { grid-column: 1 / -1; }
+.settings-grid { align-items: start; }
+.mpesa-verified-badge { display: inline-flex; width: fit-content; margin-top: 6px; padding: 4px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 750; }
+.login-history-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; margin-bottom: 12px; }
+.login-history-item { display: grid; gap: 4px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 12px; }
+.login-history-item strong { font-size: 11px; }
+.login-history-item span, .login-history-item small { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.email-alert-settings { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.withdrawal-policy-card { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.withdrawal-policy-card strong { font-size: 11px; }
+.withdrawal-policy-card p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+
+.goal-milestones { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0 3px; }
+.milestone-badge { padding: 4px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 9px; font-weight: 750; }
+.milestone-badge.is-reached { border-color: transparent; background: var(--green-soft); color: var(--green); }
+.goal-days-remaining { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+
+.receipts-toolbar { flex-wrap: wrap; }
+.receipt-filter-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.receipt-filter-chips .filter-tab { padding-inline: 9px; }
+.receipt-actions { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.bill-autopay-toggle { width: auto; max-width: 116px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-soft); color: var(--green); font-size: 9px; white-space: nowrap; }
+.bill-autopay-toggle.is-off { background: var(--paper); color: var(--muted); }
+
+.toast-region.is-guest-welcome { top: 20px; bottom: auto; }
+.toast.guest-welcome-toast { width: min(360px, calc(100vw - 32px)); }
+
+@media (max-width: 760px) {
+  .cashflow-heading { align-items: flex-start; flex-direction: column; }
+  .cashflow-heading > span { text-align: left; }
+  .cashflow-legend { justify-content: space-between; }
+  .activity-date-field { flex: 1 1 135px; max-width: none; }
+  .transaction-detail-lines > div { grid-template-columns: minmax(80px, .8fr) minmax(0, 1.2fr); }
+}

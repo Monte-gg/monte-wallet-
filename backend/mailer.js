@@ -247,3 +247,28 @@ export async function sendWithdrawalAlertEmail({ email, name = "there", amount, 
   });
   return sendEmail({ to: email, toName: name, subject: "Monte Wallet — M-Pesa withdrawal completed", html });
 }
+
+export async function sendDepositConfirmationEmail({ email, name = "there", amount, fee, reference, timestamp = new Date().toISOString() }) {
+  const safeName = escapeHtml(name || "there");
+  const safeTime = escapeHtml(new Date(timestamp).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }));
+  const html = renderWalletEmail({
+    preheader: `Your M-Pesa deposit of KES ${Number(amount || 0).toFixed(2)} is in your Monte Wallet.`,
+    eyebrow: "DEPOSIT CONFIRMED",
+    heading: `Money added, ${safeName}`,
+    bodyHtml: `<p style="margin:0 0 10px;">KES <strong>${Number(amount || 0).toFixed(2)}</strong> was credited to your wallet. M-Pesa service fee: KES ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
+  });
+  return sendEmail({ to: email, toName: name, subject: "Monte Wallet — M-Pesa deposit confirmed", html });
+}
+
+export async function sendBillReminderEmail({ email, name = "there", billName, amount, daysUntilDue }) {
+  const safeName = escapeHtml(name || "there");
+  const safeBill = escapeHtml(billName || "Your bill");
+  const dueText = Number(daysUntilDue) === 0 ? "is due today" : `is due in ${Number(daysUntilDue)} day${Number(daysUntilDue) === 1 ? "" : "s"}`;
+  const html = renderWalletEmail({
+    preheader: `${safeBill} ${dueText}.`,
+    eyebrow: "BILL REMINDER",
+    heading: `Upcoming bill, ${safeName}`,
+    bodyHtml: `<p style="margin:0;">${safeBill} ${dueText}. Planned amount: <strong>KES ${Number(amount || 0).toFixed(2)}</strong>. Check that your Bills Budget has enough funds.</p>`
+  });
+  return sendEmail({ to: email, toName: name, subject: `Monte Wallet — ${safeBill} ${dueText}`, html });
+}

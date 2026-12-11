@@ -38,6 +38,8 @@ import {
 import {
   isBrevoConfigured,
   sendAccountDeletedEmail,
+  sendBillReminderEmail,
+  sendDepositConfirmationEmail,
   sendLoginAlertEmail,
   sendPinResetEmail,
   sendWithdrawalAlertEmail,
@@ -183,7 +185,7 @@ async function withWithdrawalLock(email, task) {
 
 function signToken(payload) {
   const data = Buffer.from(
-    JSON.stringify({ ...payload, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 })
+    JSON.stringify({ ...payload, sessionVersion: Number(payload.sessionVersion) || 0, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 })
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(data).digest("base64url");
   return `${data}.${sig}`;
@@ -204,15 +206,24 @@ function verifyToken(token) {
   }
 }
 
-function requireWalletAuth(req, res, next) {
+async function requireWalletAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   const claims = verifyToken(token);
   if (!claims) {
     return res.status(401).json({ ok: false, error: "Authentication required. Please log in." });
   }
-  req.walletAuth = claims;
-  return next();
+  try {
+    const user = await getUserByEmail(normalizeEmail(claims.email));
+    if (!user || Number(claims.sessionVersion || 0) !== Number(user.wallet?.sessionVersion || 0)) {
+      return res.status(401).json({ ok: false, error: "This session has ended. Please log in again." });
+    }
+    req.walletAuth = claims;
+    return next();
+  } catch (err) {
+    console.error("Wallet session validation failed:", err.message);
+    return res.status(503).json({ ok: false, error: "Could not verify your wallet session right now." });
+  }
 }
 
 const depositLinkSecret = crypto
@@ -280,6 +291,21 @@ function defaultWallet(wallet = {}, phone = "") {
         : 0,
     billsBudget: Number(wallet.billsBudget) || 0,
     autoSavePercent: Math.max(0, Math.min(50, Number(wallet.autoSavePercent) || 0)),
+    autoLockMinutes: [0, 1, 5, 15].includes(Number(wallet.autoLockMinutes)) ? Number(wallet.autoLockMinutes) : 5,
+    sessionVersion: Math.max(0, Number(wallet.sessionVersion) || 0),
+    loginHistory: Array.isArray(wallet.loginHistory) ? wallet.loginHistory.slice(0, 10) : [],
+    emailAlerts: {
+      loginAlerts: wallet.emailAlerts?.loginAlerts !== false,
+      depositConfirmations: wallet.emailAlerts?.depositConfirmations !== false,
+      withdrawalAlerts: wallet.emailAlerts?.withdrawalAlerts !== false,
+      billDueReminders: wallet.emailAlerts?.billDueReminders !== false
+    },
+    roundUpSavings: {
+      enabled: wallet.roundUpSavings?.enabled === true,
+      step: [50, 100].includes(Number(wallet.roundUpSavings?.step)) ? Number(wallet.roundUpSavings.step) : 50,
+      goalId: String(wallet.roundUpSavings?.goalId || "")
+    },
+    billReminderSent: wallet.billReminderSent && typeof wallet.billReminderSent === "object" ? wallet.billReminderSent : {},
     currency: wallet.currency || "KES",
     lowBalanceThreshold: Number(wallet.lowBalanceThreshold ?? 500),
     alertsEnabled: wallet.alertsEnabled !== false,
@@ -645,9 +671,14 @@ app.post("/api/wallet/login", async (req, res) => {
       return res.status(401).json({ ok: false, error: "That PIN is not correct. Please try again." });
     }
 
-    const token = signToken({ id: user.id, email: user.email });
-    sendLoginAlertEmail({ email: user.email, name: user.fullName, timestamp: new Date().toISOString() }).catch(() => {});
-    return res.json({ ok: true, token, user });
+    user.wallet = defaultWallet(user.wallet, user.phone);
+    const timestamp = new Date().toISOString();
+    const userAgent = String(req.get("user-agent") || "Browser").replace(/[\r\n]/g, " ").slice(0, 120);
+    user.wallet.loginHistory = [{ id: `login_${crypto.randomUUID()}`, timestamp, device: userAgent }, ...(user.wallet.loginHistory || [])].slice(0, 10);
+    const saved = await saveUser(user);
+    const token = signToken({ id: saved.id, email: saved.email, sessionVersion: saved.wallet.sessionVersion });
+    if (saved.wallet.emailAlerts.loginAlerts) sendLoginAlertEmail({ email: saved.email, name: saved.fullName, timestamp }).catch(() => {});
+    return res.json({ ok: true, token, user: saved });
   } catch (err) {
     console.error("POST /api/wallet/login failed:", err);
     return res.status(500).json({ ok: false, error: "Could not log in right now." });
@@ -666,6 +697,48 @@ app.post("/api/wallet/verify-pin", requireWalletAuth, async (req, res) => {
   } catch (err) {
     console.error("POST /api/wallet/verify-pin failed:", err.message);
     return res.status(500).json({ ok: false, error: "Could not verify PIN." });
+  }
+});
+
+app.post("/api/wallet/logout-all", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    user.wallet = defaultWallet(user.wallet, user.phone);
+    user.wallet.sessionVersion += 1;
+    const saved = await saveUser(user);
+    return res.json({ ok: true, user: saved });
+  } catch (err) {
+    console.error("POST /api/wallet/logout-all failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not end your other sessions." });
+  }
+});
+
+app.post("/api/wallet/bill-reminders", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    user.wallet = defaultWallet(user.wallet, user.phone);
+    if (!user.wallet.emailAlerts.billDueReminders) return res.json({ ok: true, sent: 0 });
+    const eatNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Nairobi" }));
+    const currentMonth = eatDateKey(eatNow).slice(0, 7);
+    let sent = 0;
+    for (const bill of user.wallet.bills) {
+      if (!bill.active || bill.autoPay === false || bill.lastPaidMonth === currentMonth) continue;
+      const dueDay = Math.min(Number(bill.dueDay) || 1, new Date(eatNow.getFullYear(), eatNow.getMonth() + 1, 0).getDate());
+      const daysUntilDue = dueDay - eatNow.getDate();
+      if (daysUntilDue < 0 || daysUntilDue > 2) continue;
+      const key = `${currentMonth}:${bill.id}`;
+      if (user.wallet.billReminderSent[key]) continue;
+      user.wallet.billReminderSent[key] = new Date().toISOString();
+      sent += 1;
+      sendBillReminderEmail({ email: user.email, name: user.fullName, billName: bill.name, amount: bill.amount, daysUntilDue }).catch(() => {});
+    }
+    if (sent) await saveUser(user);
+    return res.json({ ok: true, sent });
+  } catch (err) {
+    console.error("POST /api/wallet/bill-reminders failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not process bill reminders." });
   }
 });
 
@@ -933,7 +1006,7 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
     };
 
     const saved = await syncWalletUser(updated, currentEmail);
-    const token = nextEmail !== currentEmail ? signToken({ id: saved.id, email: saved.email }) : undefined;
+    const token = nextEmail !== currentEmail ? signToken({ id: saved.id, email: saved.email, sessionVersion: saved.wallet.sessionVersion }) : undefined;
     return res.json({ ok: true, user: saved, ...(token ? { token } : {}) });
   } catch (err) {
     console.error("PUT /api/wallet/sync failed:", err);
@@ -990,7 +1063,8 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
               credited: true,
               mpesa_receipt: mpesaReceipt || latestDeposit.mpesa_receipt || null
             });
-      const settledUser = existingTx ? await applyDepositAutoSave(user, existingTx, ref) : user;
+      let settledUser = existingTx ? await applyDepositAutoSave(user, existingTx, ref) : user;
+      if (existingTx) settledUser = await applyDepositRoundUp(settledUser, existingTx, ref);
       return { user: settledUser, transaction: existingTx || null, deposit: updatedDep || latestDeposit };
     }
 
@@ -1027,7 +1101,18 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
     });
 
     const creditedUser = { ...user, wallet: credited.wallet };
-    const savedUser = await applyDepositAutoSave(creditedUser, credited.transaction || transaction, ref);
+    let savedUser = await applyDepositAutoSave(creditedUser, credited.transaction || transaction, ref);
+    savedUser = await applyDepositRoundUp(savedUser, credited.transaction || transaction, ref);
+    if (savedUser.wallet?.emailAlerts?.depositConfirmations) {
+      sendDepositConfirmationEmail({
+        email: savedUser.email,
+        name: savedUser.fullName,
+        amount: creditKes,
+        fee: feeKes,
+        reference: receiptRef,
+        timestamp: new Date().toISOString()
+      }).catch(() => {});
+    }
     return {
       user: savedUser,
       transaction: savedUser.wallet.transactions.find((tx) => tx.prowlpayReference === ref) || credited.transaction || transaction,
@@ -1076,6 +1161,38 @@ async function applyDepositAutoSave(user, depositTransaction, reference) {
   return updated;
 }
 
+async function applyDepositRoundUp(user, depositTransaction, reference) {
+  const wallet = user?.wallet || {};
+  const settings = wallet.roundUpSavings || {};
+  if (!settings.enabled || !depositTransaction) return user;
+  if ((wallet.transactions || []).some((tx) => tx?.roundUpDepositReference === reference)) return user;
+  const goal = (wallet.goals || []).find((item) => item.id === settings.goalId);
+  if (!goal) return user;
+  const step = [50, 100].includes(Number(settings.step)) ? Number(settings.step) : 50;
+  const cents = Math.round(Number(depositTransaction.amount || 0) * 100);
+  const roundUpKes = (step - (cents / 100) % step) % step;
+  if (roundUpKes <= 0 || Number(wallet.balance || 0) < roundUpKes) return user;
+  goal.saved = Number(goal.saved || goal.currentAmount || 0) + roundUpKes;
+  goal.currentAmount = goal.saved;
+  const receipt = {
+    id: `tx_${crypto.randomUUID()}`, reference: `MW-ROUNDUP-${reference}`,
+    type: "savings", direction: "internal", title: `Round-Up · ${goal.name || "Savings goal"}`,
+    amount: roundUpKes, method: "Monte Wallet", category: "Round-Up Auto-Save",
+    note: `Rounded deposit ${reference} up to the nearest KES ${step}.`,
+    roundUpDepositReference: reference, status: "Completed", date: new Date().toISOString()
+  };
+  const updated = await syncWalletUser({
+    ...user,
+    wallet: {
+      ...wallet,
+      balance: Math.round((Number(wallet.balance || 0) - roundUpKes) * 100) / 100,
+      goals: wallet.goals,
+      transactions: [receipt, ...(wallet.transactions || [])].slice(0, 120)
+    }
+  }, user.email);
+  return updated;
+}
+
 function getWithdrawalStatus(providerStatus) {
   const status = String(providerStatus || "").trim().toUpperCase();
   if (["COMPLETED", "SUCCESS", "PAID"].includes(status)) return "COMPLETED";
@@ -1099,7 +1216,7 @@ async function saveWithdrawalStatus(user, transaction, providerResult, extraPatc
   if (!result?.ok) {
     throw new Error(`Could not update withdrawal receipt (${result?.error || "unknown error"}).`);
   }
-  if (status === "COMPLETED") {
+  if (status === "COMPLETED" && user.wallet?.emailAlerts?.withdrawalAlerts !== false) {
     const alertKey = `${user.email}:${transaction.reference}`;
     if (!withdrawalAlertSent.has(alertKey)) {
       withdrawalAlertSent.add(alertKey);

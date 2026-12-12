@@ -5904,9 +5904,25 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 }
 #paypal-buttons {
   min-height: 45px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+#paypal-buttons:focus,
+#paypal-buttons:focus-visible,
+#paypal-buttons:focus-within,
+.paypal-buttons-wrap:focus,
+.paypal-buttons-wrap:focus-visible,
+.paypal-buttons-wrap:focus-within {
+  outline: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 #paypal-buttons iframe {
   max-width: 100%;
+  border: 0;
+  outline: none;
 }
 .method-row-static {
   cursor: default;

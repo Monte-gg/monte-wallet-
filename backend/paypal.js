@@ -16,7 +16,7 @@ const PAYPAL_BASE_URL =
 
 const SDK_BASE_URL = "https://www.paypal.com";
 
-export const MIN_PAYPAL_DEPOSIT_KES = 150;
+export const MIN_PAYPAL_DEPOSIT_KES = 100;
 export const DEFAULT_USD_TO_KES_RATE = 130;
 
 function cleanEnv(value) {
@@ -148,8 +148,8 @@ function paypalErrorMessage(result, fallback) {
 
 export async function createPayPalOrder({ amountUsd, referenceId = "", note = "" }) {
   const value = Number(amountUsd).toFixed(2);
-  if (!/^\d+\.\d{2}$/.test(value) || Number(value) < 1) {
-    const err = new Error("PayPal order amount must be at least USD 1.00.");
+  if (!/^\d+\.\d{2}$/.test(value) || Number(value) < 0.5) {
+    const err = new Error("PayPal order amount must be at least USD 0.50.");
     err.statusCode = 400;
     throw err;
   }

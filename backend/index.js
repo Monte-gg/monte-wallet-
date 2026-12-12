@@ -1463,8 +1463,8 @@ app.post("/api/paypal/create-order", requireWalletAuth, async (req, res) => {
 
     const { usdToKesRate } = getPublicPayPalConfig();
     const amountUsd = kesToUsd(amountKes, usdToKesRate);
-    if (Number(amountUsd) < 1) {
-      return res.status(400).json({ ok: false, error: "PayPal deposits must be at least USD 1.00." });
+    if (Number(amountUsd) < 0.5) {
+      return res.status(400).json({ ok: false, error: "PayPal deposits must be at least USD 0.50." });
     }
 
     const email = normalizeEmail(req.walletAuth.email);

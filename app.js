@@ -142,7 +142,7 @@
       clientId: "",
       mode: "sandbox",
       usdToKesRate: 130,
-      minDepositKes: 150
+      minDepositKes: 100
     },
     depositMethod: "mpesa",
     theme: "light",
@@ -2311,7 +2311,7 @@
           state.paypal.clientId = String(res.data.clientId || "");
           state.paypal.mode = String(res.data.mode || "sandbox");
           state.paypal.usdToKesRate = Number(res.data.usdToKesRate) || 130;
-          state.paypal.minDepositKes = Number(res.data.minDepositKes) || 150;
+          state.paypal.minDepositKes = Number(res.data.minDepositKes) || 100;
           state.paypal.loaded = true;
           return state.paypal.enabled !== previous;
         }
@@ -2364,7 +2364,7 @@
     if (!card) return;
     const amountKes = currentDepositAmountKes();
     const rate = state.paypal.usdToKesRate || 130;
-    const minKes = state.paypal.minDepositKes || 150;
+    const minKes = state.paypal.minDepositKes || 100;
     const usdVal = $("#paypal-usd-val");
     const kesVal = $("#paypal-kes-val");
     const rateVal = $("#paypal-rate-val");
@@ -2440,12 +2440,12 @@
       if (!$("#paypal-buttons")) return;
       container.innerHTML = "";
       paypal.Buttons({
-        style: { layout: "vertical", color: "gold", shape: "rect", label: "paypal" },
+        style: { layout: "vertical", color: "gold", shape: "pill", label: "paypal", tagline: false },
         createOrder: async () => {
           clearFormError("deposit-error");
           const amountKes = currentDepositAmountKes();
-          if (amountKes < (state.paypal.minDepositKes || 150)) {
-            throw new Error(`Minimum PayPal deposit is KES ${(state.paypal.minDepositKes || 150).toLocaleString("en-KE")}.`);
+          if (amountKes < (state.paypal.minDepositKes || 100)) {
+            throw new Error(`Minimum PayPal deposit is KES ${(state.paypal.minDepositKes || 100).toLocaleString("en-KE")}.`);
           }
           if (!(await ensureBackendAuthToken())) {
             throw new Error("Please log out and log back in to pay with PayPal.");

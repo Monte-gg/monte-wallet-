@@ -1613,6 +1613,222 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
   }
 });
 
+function monthKeyNairobi(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit"
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}`;
+}
+
+function roundKes(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+/* ---------- Automated Bill Pay (ProwlPay B2C to M-Pesa phone numbers only) ---------- */
+
+app.post("/api/bills/pay", requireWalletAuth, withdrawLimiter, async (req, res) => {
+  const email = normalizeEmail(req.walletAuth.email);
+
+  try {
+    const initial = await getUserByEmail(email);
+    if (!initial) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const billId = String(req.body?.billId || "").trim();
+    const bill = (initial.wallet?.bills || []).find((item) => String(item?.id) === billId);
+    if (!bill) {
+      return res.status(404).json({ ok: false, error: "Bill not found." });
+    }
+    if (bill.destinationType !== "mpesa") {
+      return res.status(400).json({
+        ok: false,
+        error: "This bill is a manual tracker (Paybill/Till/Pochi/Bank). Pay it yourself, then mark it as paid."
+      });
+    }
+
+    const phone = normalizeKenyanPhone(bill.recipientPhone);
+    if (!phone) {
+      return res.status(400).json({
+        ok: false,
+        error: "This bill has no valid Kenyan M-Pesa recipient number. Edit the bill to add one."
+      });
+    }
+
+    const amount = Number(bill.amount);
+    if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
+      return res.status(400).json({
+        ok: false,
+        error: `Automated bill pay requires a whole KES amount of at least ${MIN_MPESA_WITHDRAWAL_KES}.`
+      });
+    }
+
+    const monthKey = monthKeyNairobi();
+    const reference = `BILL-${String(bill.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40)}-${monthKey}`;
+
+    const priorTx = (initial.wallet?.transactions || []).find(
+      (item) => item?.type === "bill" && item?.reference === reference && String(item?.status || "").toUpperCase() !== "FAILED"
+    );
+    if (priorTx) {
+      return res.json({
+        ok: true,
+        status: String(priorTx.status || "PROCESSING").toLowerCase(),
+        alreadyPaid: String(priorTx.status || "").toUpperCase() === "COMPLETED",
+        user: initial,
+        transaction: priorTx
+      });
+    }
+
+    const outcome = await withWithdrawalLock(email, async () => {
+      const user = await getUserByEmail(email);
+      if (!user) return { httpStatus: 404, ok: false, error: "Wallet account not found." };
+
+      const freshBill = (user.wallet?.bills || []).find((item) => String(item?.id) === billId);
+      if (!freshBill || freshBill.destinationType !== "mpesa") {
+        return { httpStatus: 400, ok: false, error: "This bill is not payable via M-Pesa auto-pay." };
+      }
+      const freshPhone = normalizeKenyanPhone(freshBill.recipientPhone);
+      if (!freshPhone) {
+        return { httpStatus: 400, ok: false, error: "This bill has no valid M-Pesa recipient number." };
+      }
+
+      const existing = (user.wallet?.transactions || []).find(
+        (item) => item?.type === "bill" && item?.reference === reference && String(item?.status || "").toUpperCase() !== "FAILED"
+      );
+      if (existing) {
+        return {
+          httpStatus: 200,
+          ok: true,
+          status: String(existing.status || "PROCESSING").toLowerCase(),
+          alreadyPaid: String(existing.status || "").toUpperCase() === "COMPLETED",
+          user,
+          transaction: existing
+        };
+      }
+
+      const feeQuote = await getProwlpayTransferFee(amount);
+      const fee = roundKes(feeQuote?.fee || 0);
+      const total = roundKes(amount + fee);
+      const budget = roundKes(user.wallet?.billsBudget || 0);
+      if (budget < total) {
+        return {
+          httpStatus: 409,
+          ok: false,
+          error: `Insufficient bills budget. This payment needs KES ${total.toFixed(2)} (bill KES ${amount.toFixed(2)} + ProwlPay fee KES ${fee.toFixed(2)}); your bills budget has KES ${budget.toFixed(2)}.`,
+          billsBudget: budget,
+          required: total
+        };
+      }
+
+      const transaction = {
+        id: `tx_${crypto.randomUUID()}`,
+        reference,
+        type: "bill",
+        direction: "out",
+        payoutProvider: "prowlpay",
+        title: `Bill paid • ${freshBill.name || "Bill"}`,
+        amount,
+        serviceFee: fee,
+        totalCharged: total,
+        method: "M-Pesa",
+        category: "Bill payment",
+        phone: freshPhone,
+        billId: String(freshBill.id),
+        note: `ProwlPay B2C to ${freshPhone} · ${freshBill.name || "bill"}`,
+        status: "PROCESSING",
+        date: new Date().toISOString()
+      };
+
+      user.wallet = user.wallet || {};
+      user.wallet.billsBudget = roundKes(budget - total);
+      user.wallet.transactions = [transaction, ...(user.wallet.transactions || [])].slice(0, 120);
+      let savedUser = await saveUser(user);
+
+      try {
+        const transfer = await initiateProwlpayTransfer({
+          phone: freshPhone,
+          amount,
+          remarks: `Monte bill ${String(freshBill.name || "payment").slice(0, 40)}`,
+          idempotencyKey: reference
+        });
+        const completed = String(transfer.status || "").toUpperCase() === "COMPLETED";
+        const settledUser = await getUserByEmail(email);
+        if (settledUser) {
+          const settledBill = (settledUser.wallet?.bills || []).find((item) => String(item?.id) === billId);
+          const settledTx = (settledUser.wallet?.transactions || []).find((item) => item?.id === transaction.id);
+          if (settledTx) {
+            settledTx.status = completed ? "COMPLETED" : "PROCESSING";
+            settledTx.providerTransferId = transfer.transferId || "";
+            settledTx.providerReference = transfer.providerReference || "";
+          }
+          if (completed && settledBill) settledBill.lastPaidMonth = monthKey;
+          savedUser = await saveUser(settledUser);
+        }
+        transaction.status = completed ? "COMPLETED" : "PROCESSING";
+        transaction.providerTransferId = transfer.transferId || "";
+        transaction.providerReference = transfer.providerReference || "";
+        if (completed) freshBill.lastPaidMonth = monthKey;
+        return {
+          httpStatus: completed ? 200 : 202,
+          ok: true,
+          status: completed ? "completed" : "processing",
+          user: savedUser,
+          transaction
+        };
+      } catch (transferErr) {
+        if (transferErr.providerRejected) {
+          const failedUser = await getUserByEmail(email);
+          if (failedUser) {
+            failedUser.wallet = failedUser.wallet || {};
+            failedUser.wallet.billsBudget = roundKes(Number(failedUser.wallet.billsBudget || 0) + total);
+            const failedTx = (failedUser.wallet.transactions || []).find((item) => item?.id === transaction.id);
+            if (failedTx) {
+              failedTx.status = "FAILED";
+              failedTx.failureReason = String(transferErr.message || "ProwlPay rejected the transfer").slice(0, 200);
+            }
+            savedUser = await saveUser(failedUser);
+          }
+          return {
+            httpStatus: 502,
+            ok: false,
+            status: "failed",
+            error: `${transferErr.message} Your bills budget has been refunded.`,
+            user: savedUser,
+            transaction
+          };
+        }
+        try {
+          const pendingUser = await getUserByEmail(email);
+          if (pendingUser) {
+            const pendingTx = (pendingUser.wallet?.transactions || []).find((item) => item?.id === transaction.id);
+            if (pendingTx) pendingTx.lastProviderError = String(transferErr.message || "confirmation pending").slice(0, 160);
+            savedUser = await saveUser(pendingUser);
+          }
+        } catch (_) { /* keep reserved state */ }
+        return {
+          httpStatus: 202,
+          ok: true,
+          status: "processing",
+          error: "ProwlPay has not confirmed the transfer yet. The amount stays reserved from your bills budget.",
+          user: savedUser,
+          transaction
+        };
+      }
+    });
+
+    return res.status(outcome.httpStatus || 500).json(outcome);
+  } catch (err) {
+    console.error("POST /api/bills/pay failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not pay this bill right now."
+    });
+  }
+});
+
 app.get(
   "/api/prowlpay/withdraw/:reference/status",
   requireWalletAuth,

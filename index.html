@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=4768bfd" />
+  <link rel="stylesheet" href="./style.css?v=6e79d1d" />
 </head>
 <body>
 
@@ -1307,6 +1307,29 @@
     <form id="bill-form" class="stack-form" novalidate>
       <input type="hidden" id="bill-id" />
 
+      <label class="field"><span>Payment destination</span><select id="bill-destination-type"><option value="mpesa">M-Pesa Phone (Auto-Pay via ProwlPay B2C)</option><option value="manual">Manual Account / B2B (Till, Paybill, Pochi, Bank, Other)</option></select></label>
+
+      <div id="bill-mpesa-fields">
+        <label class="field">
+          <span>Recipient M-Pesa Phone Number</span>
+          <input type="tel" id="bill-recipient-phone" inputmode="tel" autocomplete="off" placeholder="e.g. 0712 345 678 or +254 712 345 678" />
+        </label>
+        <p class="form-hint">Auto-Pay sends real KES from your bills budget to this number via ProwlPay B2C. Minimum KES 10 per payment.</p>
+      </div>
+
+      <div id="bill-manual-fields" hidden>
+        <label class="field"><span>Account type</span><select id="bill-account-type"><option value="paybill">Paybill</option><option value="till">Buy Goods Till</option><option value="pochi">Pochi la Biashara</option><option value="bank">Bank Account</option><option value="other">Other</option></select></label>
+        <label class="field">
+          <span>Business / Paybill / Till / Account Number</span>
+          <input type="text" id="bill-account-number" maxlength="60" placeholder="e.g. 888880 or account number" />
+        </label>
+        <label class="field">
+          <span>Account reference (optional)</span>
+          <input type="text" id="bill-account-reference" maxlength="60" placeholder="e.g. meter or account name" />
+        </label>
+        <p class="form-hint">Manual payment only — ProwlPay supports automated payouts to M-Pesa phone numbers only. You'll pay this yourself and mark it as paid.</p>
+      </div>
+
       <label class="field"><span>Kenyan biller preset</span><select id="bill-preset"><option value="">Choose a preset (optional)</option><option value="kplc">KPLC Tokens</option><option value="fiber">Safaricom Home Fiber</option><option value="zuku">Zuku / Faiba</option><option value="water">Nairobi Water</option><option value="rent">Rent</option></select></label>
       <label class="field">
         <span>Bill name</span>
@@ -1360,7 +1383,8 @@
         </div>
       </label>
 
-      <label class="switch-row"><span><strong>Auto-Pay on Due Date</strong><small>Pay automatically from your Bills Budget when due.</small></span><input type="checkbox" id="bill-auto-pay" checked /><span class="switch-track" aria-hidden="true"></span></label>
+      <label class="switch-row" id="bill-autopay-row"><span><strong>Auto-Pay on Due Date</strong><small id="bill-autopay-sub">Pay automatically from your Bills Budget when due.</small></span><input type="checkbox" id="bill-auto-pay" checked /><span class="switch-track" aria-hidden="true"></span></label>
+      <p class="form-hint" id="bill-autopay-manual-note" hidden>Manual payment only — ProwlPay supports automated payouts to M-Pesa phone numbers only.</p>
       <p class="form-hint">If the month is shorter, the bill is paid on the last day of that month. Selected day: <strong id="bill-due-day-label">None</strong></p>
       <p class="form-error" id="bill-error" role="alert" hidden></p>
 
@@ -1631,7 +1655,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
-  <script src="./app.js?v=4768bfd" defer></script>
+  <script src="./app.js?v=6e79d1d" defer></script>
 </body>
 </html>
 

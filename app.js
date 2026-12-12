@@ -1720,6 +1720,120 @@
     return `${ordinal(first.dueDay)} · ${formatMoney(first.bill.amount)}`;
   }
 
+  const BILL_ACCOUNT_TYPES = {
+    paybill: "Paybill",
+    till: "Buy Goods Till",
+    pochi: "Pochi la Biashara",
+    bank: "Bank Account",
+    other: "Other"
+  };
+
+  function billAccountSummary(bill) {
+    const type = BILL_ACCOUNT_TYPES[bill?.accountType] || "Account";
+    const number = String(bill?.accountNumber || "").trim();
+    const reference = String(bill?.accountReference || "").trim();
+    if (!number) return `${type} (no account number saved)`;
+    return `${type}: ${number}${reference ? ` · Ref: ${reference}` : ""}`;
+  }
+
+  function billCanAutoPayRemotely(bill) {
+    return (
+      bill?.destinationType === "mpesa" &&
+      isKenyanMpesaPhone(bill?.recipientPhone) &&
+      Number.isInteger(Number(bill?.amount)) &&
+      Number(bill.amount) >= 10
+    );
+  }
+
+  function syncBillDestinationFields() {
+    const type = $("#bill-destination-type")?.value || "mpesa";
+    const isMpesa = type === "mpesa";
+    const mpesaFields = $("#bill-mpesa-fields");
+    const manualFields = $("#bill-manual-fields");
+    const autoPay = $("#bill-auto-pay");
+    const autoPayRow = $("#bill-autopay-row");
+    const manualNote = $("#bill-autopay-manual-note");
+    if (mpesaFields) mpesaFields.hidden = !isMpesa;
+    if (manualFields) manualFields.hidden = isMpesa;
+    if (autoPay) {
+      autoPay.disabled = !isMpesa;
+      if (!isMpesa) autoPay.checked = false;
+    }
+    if (autoPayRow) autoPayRow.classList.toggle("is-disabled", !isMpesa);
+    if (manualNote) manualNote.hidden = isMpesa;
+  }
+
+  async function payBillNow(billId) {
+    const bill = state.user?.wallet?.bills?.find((item) => item.id === billId);
+    if (!bill) return;
+    if (state.isGuest || !state.user) {
+      guardGuestAction("pay bills with M-Pesa");
+      return;
+    }
+    if (bill.destinationType !== "mpesa") {
+      showToast("Manual bill", "This is a manual account — pay it yourself, then use “Mark paid”.", "info");
+      return;
+    }
+    if (!isKenyanMpesaPhone(bill.recipientPhone)) {
+      showToast("No valid M-Pesa number", "Edit this bill and add a valid Kenyan M-Pesa recipient number.", "error");
+      return;
+    }
+    if (!Number.isInteger(Number(bill.amount)) || Number(bill.amount) < 10) {
+      showToast("Minimum KES 10", "Automated bill pay needs a whole KES amount of at least 10.", "error");
+      return;
+    }
+
+    const response = await apiFetch("/api/bills/pay", {
+      method: "POST",
+      body: { billId: bill.id },
+      timeoutMs: 40_000
+    });
+
+    if (response.data?.user?.wallet) {
+      state.user = response.data.user;
+      saveCurrentUser();
+    }
+
+    if (response.ok && response.data?.ok) {
+      renderAll();
+      if (response.data.status === "completed" || response.data.alreadyPaid) {
+        showToast("Bill paid", `${formatMoney(bill.amount)} was sent to ${bill.recipientPhone} via M-Pesa.`, "success");
+      } else {
+        showToast("Payment processing", "ProwlPay is confirming the M-Pesa transfer. The receipt will update automatically.", "info");
+      }
+      return;
+    }
+
+    renderBills();
+    showToast("Bill payment failed", response.data?.error || "Could not pay this bill right now.", "error");
+  }
+
+  function markBillPaidTracker(billId) {
+    const bill = state.user?.wallet?.bills?.find((item) => item.id === billId);
+    if (!bill || bill.destinationType === "mpesa") return;
+    bill.lastPaidMonth = monthKey();
+    saveCurrentUser();
+    renderAll();
+    showToast(
+      "Marked as paid",
+      `${bill.name} is marked paid for this month — no money was moved. Pay the account yourself.`,
+      "info"
+    );
+  }
+
+  async function copyBillDetails(billId) {
+    const bill = state.user?.wallet?.bills?.find((item) => item.id === billId);
+    if (!bill) return;
+    const text = billAccountSummary(bill);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(text);
+      showToast("Account details copied", text, "success");
+    } catch {
+      showToast("Could not copy", "Allow clipboard access and try again.", "error");
+    }
+  }
+
   function renderBills() {
     const wallet = state.user.wallet;
     const activeBills = wallet.bills.filter((bill) => bill.active);
@@ -1744,6 +1858,16 @@
     container.innerHTML = wallet.bills
       .map((bill) => {
         const status = billStatus(bill);
+        const isMpesa = bill.destinationType === "mpesa";
+        const paidThisMonth = bill.lastPaidMonth === monthKey();
+        const destinationLine = isMpesa
+          ? `M-Pesa auto-pay → ${escapeHtml(bill.recipientPhone || "no number saved")}`
+          : escapeHtml(billAccountSummary(bill));
+        const actionButtons = isMpesa
+          ? `<button class="bill-action bill-pay-btn" type="button" data-bill-pay="${escapeHtml(bill.id)}" ${bill.active ? "" : "disabled"} title="Pay now via ProwlPay B2C">Pay now</button>
+             <button class="bill-action bill-autopay-toggle ${bill.autoPay === false ? "is-off" : ""}" type="button" data-bill-autopay="${escapeHtml(bill.id)}" aria-pressed="${bill.autoPay !== false}" title="Toggle auto-pay">${bill.autoPay === false ? "Auto-pay off" : "Auto-pay on"}</button>`
+          : `<button class="bill-action" type="button" data-bill-copy="${escapeHtml(bill.id)}" title="Copy account details">Copy</button>
+             ${paidThisMonth ? "" : `<button class="bill-action" type="button" data-bill-markpaid="${escapeHtml(bill.id)}" title="Mark as paid without moving money">Mark paid</button>`}`;
         return `
           <article class="bill-row">
             <span class="bill-icon">${icon("calendar")}</span>
@@ -1752,10 +1876,11 @@
               <p><strong>${formatMoney(bill.amount)}</strong> · Due on the ${ordinal(
           bill.dueDay
         )} of each month</p>
+              <p class="bill-destination">${destinationLine}</p>
             </div>
             <span class="status-pill ${status.tone}">${status.label}</span>
             <div class="bill-actions">
-              <button class="bill-action bill-autopay-toggle ${bill.autoPay === false ? "is-off" : ""}" type="button" data-bill-autopay="${escapeHtml(bill.id)}" aria-pressed="${bill.autoPay !== false}" title="Toggle auto-pay">${bill.autoPay === false ? "Auto-pay off" : "Auto-pay on"}</button>
+              ${actionButtons}
               <button class="bill-action" type="button" data-bill-edit="${escapeHtml(
                 bill.id
               )}" title="Edit bill" aria-label="Edit ${escapeHtml(bill.name)}">
@@ -1780,7 +1905,7 @@
       .join("");
   }
 
-  function processDueBills() {
+  async function processDueBills() {
     if (!state.user) return 0;
     const wallet = state.user.wallet;
     const now = new Date();
@@ -1788,29 +1913,60 @@
     const today = now.getDate();
     const lastDay = daysInMonth(now);
     const paidBills = [];
+    const failedNotes = [];
 
-    wallet.bills.forEach((bill) => {
-      if (!bill.active || bill.autoPay === false || bill.lastPaidMonth === currentKey) return;
+    for (const bill of wallet.bills) {
+      if (!bill.active || bill.autoPay === false || bill.lastPaidMonth === currentKey) continue;
 
       const dueDay = Math.min(Number(bill.dueDay), lastDay);
-      if (today < dueDay) return;
-      if (wallet.billsBudget < bill.amount) return;
+      if (today < dueDay) continue;
 
-      wallet.billsBudget = round2(wallet.billsBudget - bill.amount);
-      bill.lastPaidMonth = currentKey;
+      // Real ProwlPay B2C payout — only for M-Pesa phone bills on signed-in accounts.
+      if (!state.isGuest && bill.destinationType === "mpesa") {
+        if (!billCanAutoPayRemotely(bill)) continue;
+        try {
+          const response = await apiFetch("/api/bills/pay", {
+            method: "POST",
+            body: { billId: bill.id },
+            timeoutMs: 40_000
+          });
+          if (response.data?.user?.wallet) {
+            state.user = response.data.user;
+            saveCurrentUser();
+          }
+          if (response.ok && response.data?.ok) {
+            paidBills.push(bill);
+          } else {
+            failedNotes.push(`${bill.name}: ${response.data?.error || "payment failed"}`);
+          }
+        } catch (error) {
+          console.error(`Auto-pay failed for ${bill.name}:`, error);
+          failedNotes.push(`${bill.name}: could not reach the payment service`);
+        }
+        continue;
+      }
 
-      addTransaction(state.user, {
-        type: "bill",
-        direction: "out",
-        title: `Bill paid • ${bill.name}`,
-        amount: bill.amount,
-        method: "Bills budget",
-        category: "Automatic bill payment",
-        note: "Paid automatically on its scheduled day."
-      });
+      // Guests have no backend account — keep the local budget simulation for
+      // bills that have no manual destination. Manual/B2B bills never auto-pay.
+      if (state.isGuest && bill.destinationType !== "manual") {
+        if (wallet.billsBudget < bill.amount) continue;
 
-      paidBills.push(bill);
-    });
+        wallet.billsBudget = round2(wallet.billsBudget - bill.amount);
+        bill.lastPaidMonth = currentKey;
+
+        addTransaction(state.user, {
+          type: "bill",
+          direction: "out",
+          title: `Bill paid • ${bill.name}`,
+          amount: bill.amount,
+          method: "Bills budget",
+          category: "Automatic bill payment",
+          note: "Paid automatically on its scheduled day."
+        });
+
+        paidBills.push(bill);
+      }
+    }
 
     if (paidBills.length) {
       saveCurrentUser();
@@ -1818,8 +1974,16 @@
       const names = paidBills.map((bill) => bill.name).join(", ");
       showToast(
         paidBills.length === 1 ? "Bill paid automatically" : "Bills paid automatically",
-        `${names} ${paidBills.length === 1 ? "was" : "were"} covered by your bills budget.`,
+        `${names} ${paidBills.length === 1 ? "was" : "were"} paid from your bills budget.`,
         "success"
+      );
+    }
+
+    if (failedNotes.length) {
+      showToast(
+        "Bill auto-pay needs attention",
+        failedNotes.slice(0, 3).join(" · "),
+        "error"
       );
     }
 
@@ -2598,13 +2762,20 @@
       $("#bill-name").value = bill.name;
       $("#bill-amount").value = bill.amount;
       $("#bill-category").value = bill.category || "other";
-      $("#bill-auto-pay").checked = bill.autoPay !== false;
+      $("#bill-destination-type").value = bill.destinationType === "manual" ? "manual" : "mpesa";
+      $("#bill-recipient-phone").value = bill.recipientPhone || "";
+      $("#bill-account-type").value = bill.accountType || "paybill";
+      $("#bill-account-number").value = bill.accountNumber || "";
+      $("#bill-account-reference").value = bill.accountReference || "";
+      $("#bill-auto-pay").checked = bill.autoPay !== false && bill.destinationType !== "manual";
       setBillDueDay(bill.dueDay);
     } else {
+      $("#bill-destination-type").value = "mpesa";
       $("#bill-auto-pay").checked = true;
       $("#bill-dialog-title").textContent = "Add a recurring bill";
       $("#bill-submit").textContent = "Save bill";
     }
+    syncBillDestinationFields();
 
     openDialog("bill-dialog");
   }
@@ -2796,6 +2967,7 @@
       window.requestAnimationFrame(() => $(flipped ? "#monte-card-flip-back" : "#monte-card-flip-front")?.focus());
     }));
     $("#bill-preset")?.addEventListener("change", (event) => applyBillPreset(event.target.value));
+    $("#bill-destination-type")?.addEventListener("change", syncBillDestinationFields);
     $("#notification-toggle")?.addEventListener("click", () => {
       const popover = $("#notification-popover");
       popover.hidden = !popover.hidden;
@@ -3032,6 +3204,15 @@
 
     const billAutoPay = event.target.closest("[data-bill-autopay]");
     if (billAutoPay) { toggleBillAutoPay(billAutoPay.dataset.billAutopay); return; }
+
+    const billPay = event.target.closest("[data-bill-pay]");
+    if (billPay) { payBillNow(billPay.dataset.billPay); return; }
+
+    const billMarkPaid = event.target.closest("[data-bill-markpaid]");
+    if (billMarkPaid) { markBillPaidTracker(billMarkPaid.dataset.billMarkpaid); return; }
+
+    const billCopy = event.target.closest("[data-bill-copy]");
+    if (billCopy) { copyBillDetails(billCopy.dataset.billCopy); return; }
 
     const billDelete = event.target.closest("[data-bill-delete]");
     if (billDelete) {
@@ -4359,7 +4540,12 @@
     const billId = $("#bill-id").value;
     const name = $("#bill-name").value.trim();
     const category = $("#bill-category").value || "other";
-    const autoPay = $("#bill-auto-pay").checked;
+    const destinationType = $("#bill-destination-type")?.value === "manual" ? "manual" : "mpesa";
+    const recipientPhone = String($("#bill-recipient-phone")?.value || "").trim();
+    const accountType = $("#bill-account-type")?.value || "paybill";
+    const accountNumber = String($("#bill-account-number")?.value || "").trim();
+    const accountReference = String($("#bill-account-reference")?.value || "").trim();
+    const autoPay = destinationType === "mpesa" ? $("#bill-auto-pay").checked : false;
     const amountResult = amountFrom($("#bill-amount"));
     const dueDay = Number($("#bill-due-day").value);
 
@@ -4376,6 +4562,31 @@
       return;
     }
 
+    const destination =
+      destinationType === "mpesa"
+        ? { destinationType, recipientPhone }
+        : { destinationType, accountType, accountNumber, accountReference };
+
+    if (destinationType === "mpesa") {
+      if (recipientPhone && !isKenyanMpesaPhone(recipientPhone)) {
+        setFormError("bill-error", "Enter a valid Kenyan M-Pesa number (e.g. 0712 345 678).");
+        return;
+      }
+      if (autoPay) {
+        if (!recipientPhone) {
+          setFormError("bill-error", "Auto-Pay needs a recipient M-Pesa phone number.");
+          return;
+        }
+        if (!Number.isInteger(amountResult.value) || amountResult.value < 10) {
+          setFormError("bill-error", "Auto-Pay via ProwlPay B2C needs a whole KES amount of at least 10.");
+          return;
+        }
+      }
+    } else if (!accountNumber) {
+      setFormError("bill-error", "Enter the Paybill, Till, Pochi or account number for this bill.");
+      return;
+    }
+
     if (billId) {
       const bill = state.user.wallet.bills.find((item) => item.id === billId);
       if (!bill) return;
@@ -4384,6 +4595,14 @@
       bill.dueDay = dueDay;
       bill.category = category;
       bill.autoPay = autoPay;
+      if (destinationType === "mpesa") {
+        delete bill.accountType;
+        delete bill.accountNumber;
+        delete bill.accountReference;
+      } else {
+        delete bill.recipientPhone;
+      }
+      Object.assign(bill, destination);
       showToast("Bill updated", `${name} was saved.`, "success");
     } else {
       state.user.wallet.bills.push({
@@ -4394,7 +4613,8 @@
         category,
         autoPay,
         active: true,
-        lastPaidMonth: ""
+        lastPaidMonth: "",
+        ...destination
       });
       showToast("Bill added", `${name} will be checked every month.`, "success");
     }
@@ -4421,6 +4641,10 @@
   function toggleBillAutoPay(billId) {
     const bill = state.user?.wallet?.bills?.find((item) => item.id === billId);
     if (!bill) return;
+    if (bill.destinationType === "manual") {
+      showToast("Manual bill", "ProwlPay can only auto-pay M-Pesa phone numbers. This bill is a manual tracker.", "info");
+      return;
+    }
     bill.autoPay = bill.autoPay === false;
     saveCurrentUser();
     renderBills();

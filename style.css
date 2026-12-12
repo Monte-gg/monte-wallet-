@@ -2632,8 +2632,6 @@ svg {
   min-width: 0;
 }
 
-.referral-card { grid-column: 1 / -1; }
-
 .settings-footer,
 .settings-footer-actions {
   flex-wrap: wrap;
@@ -4067,14 +4065,9 @@ input[type="number"]::-webkit-inner-spin-button {
 .security-grid > *, .security-grid .settings-card { min-width: 0; }
 
 .profile-grid > #profile-card,
-.profile-grid > #security-card,
 .profile-grid > #referral-card {
   grid-area: auto;
   min-width: 0;
-}
-
-.profile-grid > #referral-card {
-  grid-column: 1 / -1;
 }
 
 @media (max-width: 760px) {
@@ -5470,7 +5463,7 @@ html[data-theme="dark"] .mpesa-fee-card {
 .detail-status { display: inline-flex; margin-top: 8px; padding: 5px 9px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 750; }
 
 .profile-grid { align-items: stretch; }
-.profile-grid > #sessions-card { grid-column: 1 / -1; }
+.security-grid > #sessions-card { grid-column: 1 / -1; }
 .settings-grid { align-items: start; }
 .mpesa-verified-badge { display: inline-flex; width: fit-content; margin-top: 6px; padding: 4px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 750; }
 .login-history-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; margin-bottom: 12px; }

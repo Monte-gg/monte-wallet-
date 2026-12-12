@@ -2863,7 +2863,7 @@
         <div class="passkey-item is-preview">
           <span class="passkey-icon">${icon("fingerprint")}</span>
           <div><strong>MacBook Touch ID</strong><small>Sample passkey · created 12 Mar 2025</small></div>
-          <span class="status-pill good">Active</span>
+          <span class="status-pill muted">Preview</span>
         </div>`;
     } else {
       const passkeys = passkeysList();
@@ -2889,7 +2889,7 @@
     const preset = [2000, 5000, 15000].includes(numericLimit) ? String(numericLimit) : limit === null || limit === undefined ? "unlimited" : "custom";
     const customOption = preset === "custom" ? `<option value="${numericLimit}">KES ${numericLimit.toLocaleString("en-KE")} per day</option>` : "";
     limitSelect.innerHTML = `${customOption}<option value="2000">KES 2,000 per day</option><option value="5000">KES 5,000 per day</option><option value="15000">KES 15,000 per day</option><option value="unlimited">Unlimited</option>`;
-    limitSelect.value = preset === "custom" ? String(numericLimit) : preset;
+    limitSelect.value = state.isGuest ? "5000" : preset === "custom" ? String(numericLimit) : preset;
     $("#withdrawal-limit-current").textContent = state.isGuest
       ? "Current limit: KES 5,000 per day (preview)"
       : `Current limit: ${Number.isFinite(Number(limit)) && Number(limit) > 0 ? `KES ${Number(limit).toLocaleString("en-KE")} per day` : "Unlimited"}`;

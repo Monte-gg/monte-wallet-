@@ -135,15 +135,20 @@ async function getAccessToken() {
 }
 
 function paypalErrorMessage(result, fallback) {
-  const details = Array.isArray(result?.data?.details)
-    ? result.data.details.map((d) => d.description || d.issue).filter(Boolean).join("; ")
-    : "";
-  return (
-    result?.data?.message ||
-    details ||
-    (result?.rawText ? result.rawText.slice(0, 220) : "") ||
-    fallback
-  );
+  const detail = Array.isArray(result?.data?.details) ? result.data.details[0] : null;
+  const parts = [];
+  if (result?.data?.message) parts.push(String(result.data.message));
+  if (detail?.issue) parts.push(`issue: ${detail.issue}`);
+  if (detail?.description) parts.push(String(detail.description));
+  if (!parts.length && Array.isArray(result?.data?.details)) {
+    for (const item of result.data.details) {
+      if (item?.description) parts.push(String(item.description));
+    }
+  }
+  if (!parts.length && result?.rawText) parts.push(result.rawText.slice(0, 220));
+  if (!parts.length) parts.push(fallback);
+  const debugId = result?.data?.debug_id ? ` (debug_id: ${result.data.debug_id})` : "";
+  return `${parts.join(" — ")}${debugId}`;
 }
 
 export async function createPayPalOrder({ amountUsd, referenceId = "", note = "" }) {
@@ -164,7 +169,11 @@ export async function createPayPalOrder({ amountUsd, referenceId = "", note = ""
           description: String(note || "Monte Wallet deposit").slice(0, 127),
           amount: { currency_code: "USD", value }
         }
-      ]
+      ],
+      application_context: {
+        shipping_preference: "NO_SHIPPING",
+        user_action: "PAY_NOW"
+      }
     }
   });
 

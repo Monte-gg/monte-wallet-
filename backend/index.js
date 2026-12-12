@@ -36,6 +36,15 @@ import {
   normalizeKenyanPhone
 } from "./prowlpay.js";
 import {
+  capturePayPalOrder,
+  createPayPalOrder,
+  getPublicPayPalConfig,
+  isPayPalConfigured,
+  kesToUsd,
+  MIN_PAYPAL_DEPOSIT_KES,
+  verifyPayPalWebhookSignature
+} from "./paypal.js";
+import {
   isBrevoConfigured,
   sendAccountDeletedEmail,
   sendBillReminderEmail,
@@ -84,6 +93,60 @@ app.use(
     credentials: true
   })
 );
+// PayPal webhook needs the exact raw body for signature verification, so it is
+// mounted before the global JSON parser.
+app.post(
+  "/api/paypal/webhook",
+  express.raw({ type: "*/*", limit: "256kb" }),
+  async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
+      let event = null;
+      try {
+        event = rawBody ? JSON.parse(rawBody) : (req.body && typeof req.body === "object" ? req.body : null);
+      } catch {
+        event = null;
+      }
+      if (!event || typeof event !== "object") {
+        return res.status(400).json({ ok: false, error: "Invalid webhook payload." });
+      }
+
+      const verification = await verifyPayPalWebhookSignature({
+        transmissionId: req.headers["paypal-transmission-id"],
+        transmissionTime: req.headers["paypal-transmission-time"],
+        certUrl: req.headers["paypal-cert-url"],
+        authAlgo: req.headers["paypal-auth-algo"],
+        transmissionSig: req.headers["paypal-transmission-sig"],
+        webhookEvent: event
+      });
+
+      if (!verification.verified) {
+        console.warn("[paypal] Webhook signature verification failed:", verification.status);
+        return res.status(400).json({ ok: false, error: "Webhook signature verification failed." });
+      }
+
+      if (event.event_type === "PAYMENT.CAPTURE.COMPLETED") {
+        const resource = event.resource || {};
+        const orderId = String(
+          resource?.supplementary_data?.related_ids?.order_id || ""
+        ).trim();
+        const captureId = String(resource?.id || "").trim();
+        if (orderId) {
+          const deposit = await getDepositByReference(`PAYPAL-${orderId}`);
+          if (deposit) {
+            await finalizePayPalDepositCredit(deposit, { captureId, source: "webhook" });
+          }
+        }
+      }
+
+      return res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error("POST /api/paypal/webhook error:", err.message);
+      return res.status(200).json({ ok: true });
+    }
+  }
+);
+
 app.use(express.json({ limit: "1mb" }));
 
 const apiLimiter = rateLimit({
@@ -337,6 +400,7 @@ app.get("/health", (_req, res) => {
     database: getStorageMode(),
     email: isBrevoConfigured() ? "brevo" : "unconfigured",
     prowlpay: isProwlpayConfigured() ? "configured" : "simulated",
+    paypal: isPayPalConfigured() ? "configured" : "unconfigured",
     timestamp: new Date().toISOString()
   });
 });
@@ -1274,6 +1338,247 @@ app.get("/api/prowlpay/config", (_req, res) => {
     ok: true,
     ...getPublicProwlpayConfig()
   });
+});
+
+/* ---------- PayPal USD → KES Deposits ---------- */
+
+async function finalizePayPalDepositCredit(deposit, { captureId = "", amountUsd = "", source = "capture" } = {}) {
+  const ref = String(deposit?.reference || "").trim();
+  if (!ref) return { user: null, transaction: null, deposit };
+
+  if (inFlightDepositCredits.has(ref)) {
+    const freshDeposit = await getDepositByReference(ref);
+    const freshUser = await getUserByEmail(deposit.user_email);
+    const existingTx = freshUser?.wallet?.transactions?.find(
+      (tx) => tx?.prowlpayReference === ref || (captureId && tx?.reference === captureId)
+    );
+    return { user: freshUser, transaction: existingTx || null, deposit: freshDeposit || deposit };
+  }
+
+  inFlightDepositCredits.add(ref);
+  try {
+    const latestDeposit = (await getDepositByReference(ref)) || deposit;
+    const user = await getUserByEmail(latestDeposit.user_email);
+    if (!user) {
+      return { user: null, transaction: null, deposit: latestDeposit };
+    }
+
+    const existingTx = (user.wallet?.transactions || []).find(
+      (tx) =>
+        tx?.prowlpayReference === ref ||
+        (captureId && tx?.reference === captureId) ||
+        tx?.reference === ref
+    );
+
+    if (latestDeposit.credited || existingTx) {
+      const updatedDep =
+        latestDeposit.status === "completed" && latestDeposit.credited
+          ? latestDeposit
+          : await updateDepositRecord(ref, { status: "completed", credited: true });
+      let settledUser = existingTx ? await applyDepositAutoSave(user, existingTx, ref) : user;
+      if (existingTx) settledUser = await applyDepositRoundUp(settledUser, existingTx, ref);
+      return { user: settledUser, transaction: existingTx || null, deposit: updatedDep || latestDeposit, alreadyCredited: true };
+    }
+
+    if (latestDeposit.status === "failed") {
+      return { user, transaction: null, deposit: latestDeposit, alreadyCredited: false };
+    }
+
+    const creditKes = Math.round((Number(latestDeposit.wallet_amount) + Number.EPSILON) * 100) / 100;
+    const totalCharged = Math.round((Number(latestDeposit.total_charged ?? creditKes) + Number.EPSILON) * 100) / 100;
+    const orderId = ref.startsWith("PAYPAL-") ? ref.slice("PAYPAL-".length) : ref;
+    const usdLabel = amountUsd ? `$${Number(amountUsd).toFixed(2)} USD` : "PayPal";
+    const receiptRef = captureId || ref;
+    const feeNote = `PayPal checkout · Paid ${usdLabel} · Order ${orderId} · Credited KES ${creditKes.toLocaleString("en-KE")}`;
+
+    const transaction = {
+      id: `tx_${crypto.randomUUID()}`,
+      reference: receiptRef,
+      prowlpayReference: ref,
+      type: "deposit",
+      direction: "in",
+      title: "Deposit from PayPal",
+      amount: creditKes,
+      serviceFee: 0,
+      totalCharged,
+      method: "PayPal",
+      category: "Deposit",
+      note: latestDeposit.note ? `${latestDeposit.note} · ${feeNote}` : feeNote,
+      status: "Completed",
+      date: new Date().toISOString()
+    };
+
+    const credited = await creditWalletDeposit({
+      email: user.email,
+      reference: ref,
+      transaction,
+      mpesaReceipt: captureId
+    });
+
+    const creditedUser = { ...user, wallet: credited.wallet };
+    let savedUser = await applyDepositAutoSave(creditedUser, credited.transaction || transaction, ref);
+    savedUser = await applyDepositRoundUp(savedUser, credited.transaction || transaction, ref);
+    if (savedUser.wallet?.emailAlerts?.depositConfirmations) {
+      sendDepositConfirmationEmail({
+        email: savedUser.email,
+        name: savedUser.fullName,
+        amount: creditKes,
+        fee: 0,
+        reference: receiptRef,
+        timestamp: new Date().toISOString()
+      }).catch(() => {});
+    }
+    console.log(`[paypal] Deposit credited via ${source}: ${ref} -> ${user.email} KES ${creditKes}`);
+    return {
+      user: savedUser,
+      transaction: savedUser.wallet.transactions.find((tx) => tx.prowlpayReference === ref) || credited.transaction || transaction,
+      deposit: credited.deposit || { ...latestDeposit, status: "completed", credited: true },
+      alreadyCredited: Boolean(credited.alreadyCredited)
+    };
+  } finally {
+    inFlightDepositCredits.delete(ref);
+  }
+}
+
+app.get("/api/paypal/config", (_req, res) => {
+  return res.json({
+    ok: true,
+    ...getPublicPayPalConfig()
+  });
+});
+
+app.post("/api/paypal/create-order", requireWalletAuth, async (req, res) => {
+  try {
+    if (!isPayPalConfigured()) {
+      return res.status(503).json({ ok: false, error: "PayPal deposits are not configured on this server yet." });
+    }
+
+    const amountKes = Math.round((Number(req.body?.amountKes ?? req.body?.amount) + Number.EPSILON) * 100) / 100;
+    if (!Number.isFinite(amountKes) || amountKes < MIN_PAYPAL_DEPOSIT_KES) {
+      return res.status(400).json({
+        ok: false,
+        error: `Minimum PayPal deposit is KES ${MIN_PAYPAL_DEPOSIT_KES.toLocaleString("en-KE")}.`
+      });
+    }
+
+    const { usdToKesRate } = getPublicPayPalConfig();
+    const amountUsd = kesToUsd(amountKes, usdToKesRate);
+    if (Number(amountUsd) < 1) {
+      return res.status(400).json({ ok: false, error: "PayPal deposits must be at least USD 1.00." });
+    }
+
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const order = await createPayPalOrder({
+      amountUsd,
+      note: `Monte Wallet deposit for ${user.fullName || email}`
+    });
+
+    await createDepositRecord({
+      reference: `PAYPAL-${order.orderId}`,
+      user_id: user.id,
+      user_email: email,
+      phone: user.phone || "",
+      wallet_amount: amountKes,
+      service_fee: 0,
+      total_charged: amountKes,
+      status: "pending",
+      note: `PayPal USD $${amountUsd} ≈ KES ${amountKes.toLocaleString("en-KE")}`,
+      method_name: "PayPal",
+      credited: false
+    });
+
+    return res.json({ ok: true, orderId: order.orderId, amountUsd, amountKes, usdToKesRate });
+  } catch (err) {
+    console.error("POST /api/paypal/create-order failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not create the PayPal order."
+    });
+  }
+});
+
+app.post("/api/paypal/capture-order", requireWalletAuth, async (req, res) => {
+  try {
+    if (!isPayPalConfigured()) {
+      return res.status(503).json({ ok: false, error: "PayPal deposits are not configured on this server yet." });
+    }
+
+    const orderId = String(req.body?.orderId || "").trim();
+    if (!orderId) {
+      return res.status(400).json({ ok: false, error: "orderId is required." });
+    }
+
+    const capture = await capturePayPalOrder(orderId);
+    if (capture.status !== "COMPLETED") {
+      return res.json({
+        ok: true,
+        status: capture.status.toLowerCase(),
+        orderId,
+        captureId: capture.captureId,
+        amountUsd: capture.amountUsd
+      });
+    }
+
+    const ref = `PAYPAL-${orderId}`;
+    let deposit = await getDepositByReference(ref);
+    const email = normalizeEmail(req.walletAuth.email);
+
+    if (!deposit) {
+      // Fallback: order was created before the deposit ledger write or by an
+      // older client. Rebuild the record from the captured USD amount.
+      const user = await getUserByEmail(email);
+      if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+      const { usdToKesRate } = getPublicPayPalConfig();
+      const amountKes = Math.round((Number(capture.amountUsd) * usdToKesRate + Number.EPSILON) * 100) / 100;
+      if (!Number.isFinite(amountKes) || amountKes <= 0) {
+        return res.status(502).json({ ok: false, error: "Could not determine the KES amount for this PayPal payment." });
+      }
+      deposit = await createDepositRecord({
+        reference: ref,
+        user_id: user.id,
+        user_email: email,
+        phone: user.phone || "",
+        wallet_amount: amountKes,
+        service_fee: 0,
+        total_charged: amountKes,
+        status: "pending",
+        note: `PayPal USD $${capture.amountUsd} (recovered)`,
+        method_name: "PayPal",
+        credited: false
+      });
+    } else if (normalizeEmail(deposit.user_email) !== email) {
+      return res.status(403).json({ ok: false, error: "This PayPal order belongs to a different wallet." });
+    }
+
+    const result = await finalizePayPalDepositCredit(deposit, {
+      captureId: capture.captureId,
+      amountUsd: capture.amountUsd,
+      source: "capture"
+    });
+
+    return res.json({
+      ok: true,
+      status: "completed",
+      orderId,
+      captureId: capture.captureId,
+      amountUsd: capture.amountUsd,
+      deposit: result.deposit,
+      user: result.user,
+      transaction: result.transaction,
+      alreadyCredited: Boolean(result.alreadyCredited)
+    });
+  } catch (err) {
+    console.error("POST /api/paypal/capture-order failed:", err.message);
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || "Could not capture the PayPal payment."
+    });
+  }
 });
 
 app.post("/api/prowlpay/deposit-links", requireWalletAuth, async (req, res) => {

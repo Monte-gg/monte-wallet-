@@ -135,6 +135,15 @@
       minDepositKes: 10,
       loaded: false
     },
+    paypal: {
+      loaded: false,
+      enabled: false,
+      clientId: "",
+      mode: "sandbox",
+      usdToKesRate: 130,
+      minDepositKes: 150
+    },
+    depositMethod: "mpesa",
     theme: "light",
     backend: {
       url: API_BASE_URL,
@@ -150,6 +159,8 @@
   let withdrawFeeRequestId = 0;
   let withdrawalRequest = null;
   let transferRequest = null;
+  let paypalSdkPromise = null;
+  let paypalButtonsRendered = false;
   const withdrawalPolls = new Set();
 
   /* ---------- 3. Tiny helpers ---------- */
@@ -2115,6 +2126,13 @@
           <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
         </svg>`;
     }
+    if (type === "paypal") {
+      return `
+        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#003087"/>
+          <text x="20" y="27" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="800" fill="#ffffff">P</text>
+        </svg>`;
+    }
     return icon("wallet");
   }
 
@@ -2138,19 +2156,38 @@
       scheduleBackendSync();
     }
     const container = $("#methods-list");
+    if (!container) return;
+
+    ensurePayPalConfig().then((changed) => {
+      if (changed && $("#methods-list")) renderMethods();
+    });
+
+    const paypalBadge = state.paypal.enabled
+      ? `<span class="default-badge">Connected (Deposits)</span>`
+      : `<span class="default-badge">Not configured</span>`;
+    const paypalRow = `
+      <div class="method-row method-row-static">
+        <span class="method-row-icon method-row-logo">${methodLogoSvg("paypal")}</span>
+        <div class="method-row-copy">
+          <strong>PayPal${paypalBadge}</strong>
+          <span>USD → KES deposits via PayPal Checkout</span>
+        </div>
+      </div>`;
 
     if (!methods.length) {
-      container.innerHTML = emptyState(
-        "Add an M-Pesa number",
-        "Save a Kenyan M-Pesa number to use live ProwlPay deposits and withdrawals.",
-        "phone",
-        `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add M-Pesa</button>`
-      );
+      container.innerHTML =
+        emptyState(
+          "Add an M-Pesa number",
+          "Save a Kenyan M-Pesa number to use live ProwlPay deposits and withdrawals.",
+          "phone",
+          `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add M-Pesa</button>`
+        ) + paypalRow;
       return;
     }
 
-    container.innerHTML = methods
-      .map((method) => {
+    container.innerHTML =
+      methods
+        .map((method) => {
         return `
           <div class="method-row">
             <span class="method-row-icon method-row-logo">${methodLogoSvg(method.type)}</span>
@@ -2176,8 +2213,8 @@
             </button>
           </div>
         `;
-      })
-      .join("");
+        })
+        .join("") + paypalRow;
   }
 
   /* ---------- 13. Transaction and money actions ---------- */
@@ -2221,9 +2258,27 @@
     $("#deposit-status").hidden = true;
     $("#deposit-submit").disabled = false;
     $("#deposit-submit").hidden = false;
+    state.depositMethod = "mpesa";
+    $$("#deposit-form [data-deposit-method]").forEach((tab) => {
+      const active = tab.dataset.depositMethod === "mpesa";
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    $("#mpesa-fee-breakdown").hidden = false;
+    $("#paypal-fee-breakdown").hidden = true;
+    $("#paypal-buttons-wrap").hidden = true;
+    $("#deposit-primary-method").hidden = false;
+    $("#deposit-paypal-hint").hidden = true;
     renderPrimaryMpesaMethod("deposit-primary-method");
     ensureProwlpayConfig();
+    ensurePayPalConfig().then(() => {
+      if ($("#deposit-dialog")?.open && state.depositMethod === "paypal") {
+        updatePayPalBreakdown();
+        renderPayPalButtons();
+      }
+    });
     updateMpesaFeeBreakdown();
+    updatePayPalBreakdown();
   }
 
   async function ensureProwlpayConfig() {
@@ -2236,6 +2291,194 @@
       state.prowlpay.loaded = true;
       updateMpesaFeeBreakdown();
     }
+  }
+
+  /* ---------- PayPal deposits (USD → KES) ---------- */
+
+  async function ensurePayPalConfig() {
+    if (state.paypal.loaded) return state.paypal.enabled;
+    const res = await apiFetch("/api/paypal/config", { timeoutMs: 10_000 });
+    if (res.ok && res.data?.ok) {
+      const previous = state.paypal.enabled;
+      state.paypal.enabled = Boolean(res.data.enabled && res.data.clientId);
+      state.paypal.clientId = String(res.data.clientId || "");
+      state.paypal.mode = String(res.data.mode || "sandbox");
+      state.paypal.usdToKesRate = Number(res.data.usdToKesRate) || 130;
+      state.paypal.minDepositKes = Number(res.data.minDepositKes) || 150;
+      state.paypal.loaded = true;
+      return state.paypal.enabled !== previous;
+    }
+    state.paypal.loaded = true;
+    state.paypal.enabled = false;
+    return false;
+  }
+
+  function loadPayPalSdk() {
+    if (window.paypal?.Buttons) return Promise.resolve(window.paypal);
+    if (paypalSdkPromise) return paypalSdkPromise;
+    paypalSdkPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
+        state.paypal.clientId
+      )}&currency=USD&intent=capture&components=buttons`;
+      script.async = true;
+      script.onload = () => (window.paypal?.Buttons ? resolve(window.paypal) : reject(new Error("PayPal SDK failed to load.")));
+      script.onerror = () => reject(new Error("Could not load the PayPal SDK. Check your connection and try again."));
+      document.head.appendChild(script);
+    });
+    return paypalSdkPromise;
+  }
+
+  function currentDepositAmountKes() {
+    const raw = Number($("#deposit-amount")?.value);
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 100) / 100 : 0;
+  }
+
+  function updatePayPalBreakdown() {
+    const card = $("#paypal-fee-breakdown");
+    if (!card) return;
+    const amountKes = currentDepositAmountKes();
+    const rate = state.paypal.usdToKesRate || 130;
+    const minKes = state.paypal.minDepositKes || 150;
+    const usdVal = $("#paypal-usd-val");
+    const kesVal = $("#paypal-kes-val");
+    const rateVal = $("#paypal-rate-val");
+    const noteEl = $("#paypal-fee-note");
+    const currencyTag = $("#deposit-amount-currency");
+
+    if (rateVal) rateVal.textContent = `1 USD = KES ${rate.toLocaleString("en-KE", { maximumFractionDigits: 2 })}`;
+    if (amountKes >= minKes) {
+      const usd = (amountKes / rate).toFixed(2);
+      if (usdVal) usdVal.textContent = `$${Number(usd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+      if (kesVal) kesVal.textContent = formatMoney(amountKes);
+      if (noteEl) noteEl.textContent = `You will be charged $${usd} USD via PayPal and KES ${amountKes.toLocaleString("en-KE")} will be credited to your wallet.`;
+    } else {
+      if (usdVal) usdVal.textContent = "$0.00 USD";
+      if (kesVal) kesVal.textContent = "KES 0.00";
+      if (noteEl) noteEl.textContent = `Minimum PayPal deposit is KES ${minKes.toLocaleString("en-KE")}. Enter an amount to see the USD conversion.`;
+    }
+  }
+
+  function setDepositMethod(method) {
+    state.depositMethod = method === "paypal" ? "paypal" : "mpesa";
+    $$("#deposit-form [data-deposit-method]").forEach((tab) => {
+      const active = tab.dataset.depositMethod === state.depositMethod;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+
+    const isPaypal = state.depositMethod === "paypal";
+    const mpesaCard = $("#mpesa-fee-breakdown");
+    const paypalCard = $("#paypal-fee-breakdown");
+    const paypalWrap = $("#paypal-buttons-wrap");
+    const submit = $("#deposit-submit");
+    const mpesaHint = $("#deposit-primary-method");
+    const paypalHint = $("#deposit-paypal-hint");
+    const status = $("#deposit-status");
+    const balanceHint = $("#deposit-balance-hint");
+
+    if (mpesaCard) mpesaCard.hidden = isPaypal;
+    if (paypalCard) paypalCard.hidden = !isPaypal;
+    if (paypalWrap) paypalWrap.hidden = !isPaypal;
+    if (submit) submit.hidden = isPaypal;
+    if (status) status.hidden = true;
+    if (mpesaHint) mpesaHint.hidden = isPaypal;
+    if (paypalHint) paypalHint.hidden = !isPaypal;
+    updateMpesaFeeBreakdown();
+    updatePayPalBreakdown();
+    if (balanceHint) {
+      balanceHint.textContent = isPaypal
+        ? "PayPal deposits are credited in KES as soon as the payment completes."
+        : "Live M-Pesa STK Push via ProwlPay. Your balance & PDF receipt update as soon as you approve.";
+    }
+    if (isPaypal) renderPayPalButtons();
+  }
+
+  async function renderPayPalButtons() {
+    const container = $("#paypal-buttons");
+    const wrap = $("#paypal-buttons-wrap");
+    if (!container || !wrap || paypalButtonsRendered) return;
+
+    if (state.isGuest) {
+      guardGuestAction("pay with PayPal");
+      return;
+    }
+    if (!state.paypal.enabled || !state.paypal.clientId) {
+      setFormError("deposit-error", "PayPal deposits are not available right now. Please use M-Pesa or try again later.");
+      return;
+    }
+
+    wrap.hidden = false;
+    container.innerHTML = `<p class="form-hint">Loading PayPal Secure Checkout…</p>`;
+    try {
+      const paypal = await loadPayPalSdk();
+      if (!$("#paypal-buttons")) return;
+      container.innerHTML = "";
+      paypal.Buttons({
+        style: { layout: "vertical", color: "gold", shape: "rect", label: "paypal" },
+        createOrder: async () => {
+          clearFormError("deposit-error");
+          const amountKes = currentDepositAmountKes();
+          if (amountKes < (state.paypal.minDepositKes || 150)) {
+            throw new Error(`Minimum PayPal deposit is KES ${(state.paypal.minDepositKes || 150).toLocaleString("en-KE")}.`);
+          }
+          if (!(await ensureBackendAuthToken())) {
+            throw new Error("Please log out and log back in to pay with PayPal.");
+          }
+          const res = await apiFetch("/api/paypal/create-order", {
+            method: "POST",
+            body: { amountKes, note: $("#deposit-note")?.value?.trim() || "" },
+            timeoutMs: 20_000
+          });
+          if (!res.ok || !res.data?.orderId) {
+            throw new Error(res.data?.error || "Could not start the PayPal payment. Please try again.");
+          }
+          return res.data.orderId;
+        },
+        onApprove: async (data) => {
+          const orderId = data?.orderID || "";
+          const captureRes = await apiFetch("/api/paypal/capture-order", {
+            method: "POST",
+            body: { orderId },
+            timeoutMs: 25_000
+          });
+          if (!captureRes.ok || captureRes.data?.status !== "completed") {
+            throw new Error(captureRes.data?.error || "PayPal payment was not completed. Please try again.");
+          }
+          handlePayPalDepositSuccess(captureRes.data);
+        },
+        onError: (err) => {
+          console.error("PayPal checkout error:", err);
+          setFormError("deposit-error", err?.message || "PayPal payment failed. Please try again.");
+        },
+        onCancel: () => {
+          showToast("PayPal payment cancelled", "No money was taken. You can try again anytime.", "info");
+        }
+      }).render("#paypal-buttons");
+      paypalButtonsRendered = true;
+    } catch (error) {
+      console.error("PayPal buttons failed:", error);
+      container.innerHTML = "";
+      setFormError("deposit-error", error?.message || "PayPal Secure Checkout could not load. Check your connection and try again.");
+    }
+  }
+
+  function handlePayPalDepositSuccess(data) {
+    if (data?.user) {
+      state.user = data.user;
+      const users = loadUsers();
+      users[state.user.email.trim().toLowerCase()] = state.user;
+      writeUsers(users);
+    }
+    $("#deposit-dialog")?.close();
+    renderAll();
+    const amountKes = Number(data?.deposit?.wallet_amount ?? data?.deposit?.walletAmount ?? 0);
+    const credited = amountKes > 0 ? formatMoney(amountKes) : "Funds";
+    showToast(
+      data?.alreadyCredited ? "PayPal deposit already credited" : "PayPal deposit complete",
+      `${credited} credited to your wallet${data?.captureId ? ` · Ref ${data.captureId}` : ""}.`,
+      "success"
+    );
   }
 
   async function ensureBackendAuthToken() {
@@ -2306,10 +2549,11 @@
     const hint = $("#deposit-balance-hint");
     const minKes = state.prowlpay.minDepositKes || 10;
 
-    if (card) card.hidden = !isMpesa;
-    if (!isMpesa) {
+    const mpesaSelected = state.depositMethod !== "paypal";
+    if (card) card.hidden = !isMpesa || !mpesaSelected;
+    if (!isMpesa || !mpesaSelected) {
       if (submit) submit.textContent = "Send push request";
-      if (hint) hint.textContent = "Funds are credited immediately after payment confirmation.";
+      if (hint && mpesaSelected) hint.textContent = "Funds are credited immediately after payment confirmation.";
       return;
     }
 
@@ -2814,7 +3058,26 @@
     $("#wallet-unlock-form")?.addEventListener("submit", handleWalletUnlock);
     $("#logout-all-devices")?.addEventListener("click", logoutAllDevices);
 
-    $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
+    $("#deposit-amount")?.addEventListener("input", () => {
+      updateMpesaFeeBreakdown();
+      updatePayPalBreakdown();
+    });
+    $$("#deposit-form [data-deposit-method]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const next = tab.dataset.depositMethod === "paypal" ? "paypal" : "mpesa";
+        if (next === "paypal" && state.isGuest) {
+          guardGuestAction("pay with PayPal");
+          return;
+        }
+        setDepositMethod(next);
+        ensurePayPalConfig().then(() => {
+          if (state.depositMethod === "paypal") {
+            updatePayPalBreakdown();
+            renderPayPalButtons();
+          }
+        });
+      });
+    });
     $("#payment-link-amount")?.addEventListener("input", updatePaymentLinkFeePreview);
     $("#payment-link-copy")?.addEventListener("click", copyPaymentLink);
     $("#payment-link-share")?.addEventListener("click", sharePaymentLink);
@@ -3872,6 +4135,11 @@
   async function handleDepositSubmit(event) {
     event.preventDefault();
     clearFormError("deposit-error");
+
+    if (state.depositMethod === "paypal") {
+      // PayPal Smart Buttons own the checkout flow; Enter in the form is a no-op.
+      return;
+    }
 
     const method = getDefaultMpesaMethod();
     if (!method) {

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=ff4f124" />
+  <link rel="stylesheet" href="./style.css?v=7f37c21" />
 </head>
 <body>
 
@@ -1068,23 +1068,28 @@
     </button>
     <span class="dialog-icon green"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
     <h2 id="deposit-title">Add money</h2>
-    <p class="dialog-subtitle" id="deposit-subtitle">Use M-Pesa to fund your Monte Wallet through ProwlPay.</p>
+    <p class="dialog-subtitle" id="deposit-subtitle">Choose how you want to fund your Monte Wallet.</p>
 
     <form id="deposit-form" class="stack-form" novalidate>
       <fieldset class="field-group">
         <legend>Pay from</legend>
+        <div class="filter-tabs deposit-method-tabs" role="tablist" aria-label="Deposit method">
+          <button class="filter-tab is-active" type="button" role="tab" data-deposit-method="mpesa" aria-selected="true">M-Pesa (ProwlPay)</button>
+          <button class="filter-tab" type="button" role="tab" data-deposit-method="paypal" aria-selected="false">PayPal (USD → KES)</button>
+        </div>
         <p class="form-hint" id="deposit-primary-method">Using your default M-Pesa number</p>
+        <p class="form-hint" id="deposit-paypal-hint" hidden>Pay in USD — your wallet is credited in KES at the live rate.</p>
       </fieldset>
 
       <label class="field">
-        <span>Amount</span>
+        <span>Amount <small id="deposit-amount-currency" class="deposit-amount-currency">(KES)</small></span>
         <span class="money-input">
-          <span>KES</span>
+          <span id="deposit-amount-prefix">KES</span>
           <input type="number" id="deposit-amount" min="10" step="1" placeholder="0" required />
         </span>
       </label>
 
-      <label class="field">
+      <label class="field" id="deposit-note-field">
         <span>Note <small>(optional)</small></span>
         <input type="text" id="deposit-note" maxlength="80" placeholder="e.g. Weekly top-up" />
       </label>
@@ -1103,6 +1108,27 @@
           <strong id="mpesa-total-val">KES 0.00</strong>
         </div>
         <p class="mpesa-fee-note" id="mpesa-fee-note">Minimum M-Pesa deposit and withdrawal is KES 10.</p>
+      </div>
+
+      <div class="mpesa-fee-card paypal-fee-card" id="paypal-fee-breakdown" hidden>
+        <div class="mpesa-fee-row">
+          <span>You pay</span>
+          <strong id="paypal-usd-val">$0.00 USD</strong>
+        </div>
+        <div class="mpesa-fee-row">
+          <span>Exchange rate</span>
+          <strong id="paypal-rate-val">1 USD = KES 0.00</strong>
+        </div>
+        <div class="mpesa-fee-row is-total">
+          <span>Wallet Credit</span>
+          <strong id="paypal-kes-val">KES 0.00</strong>
+        </div>
+        <p class="mpesa-fee-note" id="paypal-fee-note">Minimum PayPal deposit is KES 150. PayPal handles the USD charge; your wallet is credited in KES.</p>
+      </div>
+
+      <div class="paypal-buttons-wrap" id="paypal-buttons-wrap" hidden>
+        <div id="paypal-buttons"></div>
+        <p class="form-hint" id="paypal-buttons-hint">Complete payment in the PayPal window — your balance updates automatically.</p>
       </div>
 
       <div class="pay-status" id="deposit-status" hidden>
@@ -1631,7 +1657,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
-  <script src="./app.js?v=ff4f124" defer></script>
+  <script src="./app.js?v=7f37c21" defer></script>
 </body>
 </html>
 

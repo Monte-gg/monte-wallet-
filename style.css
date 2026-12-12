@@ -5882,3 +5882,32 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
   visibility: visible;
   transition-delay: 0s;
 }
+
+/* ---------- PayPal deposit method ---------- */
+.deposit-method-tabs {
+  margin-bottom: 10px;
+}
+.deposit-method-tabs .filter-tab {
+  white-space: nowrap;
+}
+.deposit-amount-currency {
+  color: var(--muted-2);
+  font-weight: 500;
+}
+.paypal-buttons-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.paypal-buttons-wrap[hidden] {
+  display: none;
+}
+#paypal-buttons {
+  min-height: 45px;
+}
+#paypal-buttons iframe {
+  max-width: 100%;
+}
+.method-row-static {
+  cursor: default;
+}

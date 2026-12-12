@@ -4056,7 +4056,7 @@ input[type="number"]::-webkit-inner-spin-button {
 .security-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 16px;
   width: 100%;
   min-width: 0;
@@ -5135,9 +5135,23 @@ html[data-theme="dark"] .country-option.is-selected {
 .goal-weekly-save { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .goal-actions { flex-wrap: wrap; }
 .referral-link-row { display: flex; min-width: 0; flex-wrap: wrap; gap: 8px; }
-.referral-link-row input { flex: 1 1 220px; min-width: 0; }
+.referral-link-row input { flex: 1 1 100%; min-width: 0; }
+.referral-link-row .btn { flex: 1 1 auto; min-width: 0; }
 .referral-count { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 .referral-count strong { color: var(--ink); }
+.referral-how { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.referral-how h3 { margin: 0 0 10px; font-size: 12px; font-weight: 750; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.referral-how ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.referral-how li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 13px; }
+.referral-how li::before {
+  content: attr(data-step);
+  display: grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 999px;
+  background: var(--green-soft); color: var(--green);
+  font-size: 11px; font-weight: 800;
+}
+.referral-how li strong { display: block; font-size: 13px; }
+.referral-how li span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .request-link-result { display: grid; gap: 12px; }
 .request-qr { display: grid; place-items: center; min-height: 196px; padding: 8px; border-radius: 12px; background: #fff; overflow: hidden; }
 .request-qr img,.request-qr canvas { display: block; max-width: 100%; height: auto; }

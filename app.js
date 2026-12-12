@@ -137,6 +137,7 @@
     },
     paypal: {
       loaded: false,
+      loading: null,
       enabled: false,
       clientId: "",
       mode: "sandbox",
@@ -2295,22 +2296,37 @@
 
   /* ---------- PayPal deposits (USD → KES) ---------- */
 
+  // Fetches /api/paypal/config at most once per session. Concurrent callers
+  // share a single in-flight promise; resolves to `true` only when the
+  // enabled flag actually flipped, so callers can safely re-render once.
   async function ensurePayPalConfig() {
-    if (state.paypal.loaded) return state.paypal.enabled;
-    const res = await apiFetch("/api/paypal/config", { timeoutMs: 10_000 });
-    if (res.ok && res.data?.ok) {
-      const previous = state.paypal.enabled;
-      state.paypal.enabled = Boolean(res.data.enabled && res.data.clientId);
-      state.paypal.clientId = String(res.data.clientId || "");
-      state.paypal.mode = String(res.data.mode || "sandbox");
-      state.paypal.usdToKesRate = Number(res.data.usdToKesRate) || 130;
-      state.paypal.minDepositKes = Number(res.data.minDepositKes) || 150;
+    if (state.paypal.loaded) return false;
+    if (state.paypal.loading) return state.paypal.loading;
+    state.paypal.loading = (async () => {
+      try {
+        const res = await apiFetch("/api/paypal/config", { timeoutMs: 10_000 });
+        if (res.ok && res.data?.ok) {
+          const previous = state.paypal.enabled;
+          state.paypal.enabled = Boolean(res.data.enabled && res.data.clientId);
+          state.paypal.clientId = String(res.data.clientId || "");
+          state.paypal.mode = String(res.data.mode || "sandbox");
+          state.paypal.usdToKesRate = Number(res.data.usdToKesRate) || 130;
+          state.paypal.minDepositKes = Number(res.data.minDepositKes) || 150;
+          state.paypal.loaded = true;
+          return state.paypal.enabled !== previous;
+        }
+      } catch {
+        // Network failure: mark loaded so we never retry in a loop.
+      }
       state.paypal.loaded = true;
-      return state.paypal.enabled !== previous;
+      state.paypal.enabled = false;
+      return false;
+    })();
+    try {
+      return await state.paypal.loading;
+    } finally {
+      state.paypal.loading = null;
     }
-    state.paypal.loaded = true;
-    state.paypal.enabled = false;
-    return false;
   }
 
   function loadPayPalSdk() {
@@ -2322,8 +2338,17 @@
         state.paypal.clientId
       )}&currency=USD&intent=capture&components=buttons`;
       script.async = true;
-      script.onload = () => (window.paypal?.Buttons ? resolve(window.paypal) : reject(new Error("PayPal SDK failed to load.")));
-      script.onerror = () => reject(new Error("Could not load the PayPal SDK. Check your connection and try again."));
+      script.onload = () => {
+        if (window.paypal?.Buttons) resolve(window.paypal);
+        else {
+          paypalSdkPromise = null;
+          reject(new Error("PayPal SDK failed to load."));
+        }
+      };
+      script.onerror = () => {
+        paypalSdkPromise = null;
+        reject(new Error("Could not load the PayPal SDK. Check your connection and try again."));
+      };
       document.head.appendChild(script);
     });
     return paypalSdkPromise;

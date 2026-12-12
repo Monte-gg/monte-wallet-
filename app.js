@@ -2161,7 +2161,7 @@
         </div>
         <div class="chama-card-actions">
           <button class="bill-action" type="button" data-chama-copy="${escapeHtml(chama.id)}" title="Copy invite link">${icon("link")}</button>
-          <button class="bill-action" type="button" data-chama-whatsapp="${escapeHtml(chama.id)}" title="Share on WhatsApp">WA</button>
+          <button class="bill-action chama-whatsapp" type="button" data-chama-whatsapp="${escapeHtml(chama.id)}" title="Share on WhatsApp" aria-label="Share on WhatsApp">${icon("whatsapp")}</button>
           ${chama.sample
             ? `<button class="btn btn-soft btn-small" type="button" data-guest-cta>Create free account</button>`
             : `<button class="btn btn-primary btn-small" type="button" data-chama-payout="${escapeHtml(chama.id)}" ${pot >= 10 ? "" : "disabled"}>Send Round Payout Now</button>`}
@@ -2426,11 +2426,11 @@
     publicView.hidden = false;
     document.title = "Chama Contribution — Monte Wallet";
 
-    const showError = (message) => {
+    const showError = (message, title = "Chama unavailable") => {
       body.innerHTML = `
         <div class="chama-public-error">
           <span class="dialog-icon coral">${icon("alert")}</span>
-          <h2>Chama unavailable</h2>
+          <h2>${escapeHtml(title)}</h2>
           <p>${escapeHtml(message)}</p>
         </div>`;
     };
@@ -2438,7 +2438,11 @@
     const response = await apiFetch(`/api/chamas/public/${encodeURIComponent(chamaId)}`, { timeoutMs: 20_000 });
     const chama = response.data?.chama;
     if (!response.ok || !chama) {
-      showError(response.data?.error || "This Chama group could not be loaded. Check the link and try again.");
+      const notFound = response.status === 404 || (response.ok && !chama);
+      showError(
+        response.data?.error || "This Chama group could not be loaded. Check the link and try again.",
+        notFound ? "Chama not found" : "Chama unavailable"
+      );
       return;
     }
 

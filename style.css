@@ -5940,3 +5940,407 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
   visibility: visible;
   transition-delay: 0s;
 }
+
+/* ---------- Chama & Groups ---------- */
+.chama-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.chama-stat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-sm, 0 8px 24px rgb(0 0 0 / 6%));
+}
+
+.chama-stat p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.chama-stat h3 {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.chama-list {
+  display: grid;
+  gap: 14px;
+}
+
+.chama-card {
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-sm, 0 8px 24px rgb(0 0 0 / 6%));
+}
+
+.chama-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chama-card-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.chama-card-sub {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chama-turn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--lime-soft);
+}
+
+.chama-turn span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.chama-turn strong {
+  font-size: 13px;
+}
+
+.chama-progress {
+  margin-top: 14px;
+}
+
+.chama-progress-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--cream);
+}
+
+.chama-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--lime, #c9f26c), var(--green, #0b5d43));
+  transition: width 300ms ease;
+}
+
+.chama-progress p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chama-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.chama-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.chama-chip .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.chama-chip.is-paid {
+  border-color: transparent;
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+button.chama-chip {
+  cursor: pointer;
+}
+
+button.chama-chip.is-selected {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.chama-chip:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.chama-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.chama-sample-note {
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--cream);
+}
+
+.chama-sample-note strong {
+  font-size: 12px;
+}
+
+.chama-sample-note p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.chama-members-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chama-members-list {
+  display: grid;
+  gap: 8px;
+}
+
+.chama-member-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.chama-turn-badge {
+  min-width: 30px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--lime-soft);
+  color: var(--forest-3);
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.chama-member-name,
+.chama-member-phone {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.chama-member-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.chama-member-controls .bill-action {
+  width: 28px;
+  height: 28px;
+}
+
+/* Public Chama contribution page */
+.chama-public {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 85% 8%, rgb(201 242 108 / 24%), transparent 30%),
+    linear-gradient(160deg, #0e2a21, #081d17);
+}
+
+.chama-public-card {
+  width: min(430px, 100%);
+  padding: 26px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 22px;
+  background: rgb(255 255 255 / 97%);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 40%);
+  color: var(--ink);
+}
+
+.chama-public-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.chama-public-brand img {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.chama-public-head {
+  text-align: center;
+}
+
+.chama-public-head .dialog-icon {
+  margin: 0 auto 10px;
+}
+
+.chama-public-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.chama-public-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chama-public-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.chama-public-stats > div {
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  text-align: center;
+}
+
+.chama-public-stats span {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chama-public-stats strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.chama-public-turn {
+  margin: 0 0 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chama-public-turn strong {
+  color: var(--ink);
+}
+
+.chama-public-pay {
+  margin-top: 14px;
+}
+
+.chama-pay-success,
+.chama-public-error {
+  text-align: center;
+  padding: 14px 4px;
+}
+
+.chama-pay-success .dialog-icon,
+.chama-public-error .dialog-icon {
+  margin: 0 auto 10px;
+}
+
+.chama-pay-success h3,
+.chama-public-error h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.chama-pay-success p,
+.chama-public-error p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chama-pay-waiting {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--lime-soft);
+}
+
+.chama-pay-waiting p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chama-pay-waiting p:last-child {
+  margin-bottom: 0;
+}
+
+.chama-public-loading {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 30px 0;
+}
+
+@media (max-width: 640px) {
+  .chama-summary {
+    grid-template-columns: 1fr;
+  }
+  .chama-member-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .chama-member-phone {
+    grid-column: 2 / -1;
+  }
+}

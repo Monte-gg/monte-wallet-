@@ -7,18 +7,23 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import {
   creditWalletDeposit,
+  createChama,
   createDepositRecord,
   deleteUserByEmail,
+  findChamaByContributionReference,
+  getChamaById,
   getDepositByReference,
   getStorageMode,
   getUserByEmail,
   getUserByIdentifier,
   getUserByReferralCode,
+  listChamas,
   normalizePhoneDigits,
   reserveWalletWithdrawal,
   saveUser,
   syncWalletUser,
   transferWalletFunds,
+  updateChama,
   updateWalletWithdrawal,
   updateDepositRecord
 } from "./store.js";
@@ -1829,6 +1834,448 @@ app.post("/api/bills/pay", requireWalletAuth, withdrawLimiter, async (req, res) 
   }
 });
 
+/* ---------- Chama & Groups (STK Push contributions + ProwlPay B2C payouts) ---------- */
+
+const CHAMA_FREQUENCIES = new Set(["weekly", "monthly", "one_time"]);
+
+function roundChama(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function publicChamaSummary(chama) {
+  if (!chama) return null;
+  const members = Array.isArray(chama.members) ? chama.members : [];
+  const turnIndex = Math.min(
+    Math.max(0, Number(chama.current_turn_index) || 0),
+    Math.max(0, members.length - 1)
+  );
+  const recipient = members[turnIndex] || null;
+  return {
+    id: chama.id,
+    name: chama.name,
+    contributionAmount: Number(chama.contribution_amount) || 0,
+    frequency: chama.frequency || "monthly",
+    autoPayout: Boolean(chama.auto_payout),
+    currentRound: Math.max(1, Number(chama.current_round) || 1),
+    potBalance: roundChama(chama.pot_balance || 0),
+    currentRecipientName: recipient?.name || "",
+    members: members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      paidThisRound: Boolean(member.paidThisRound)
+    }))
+  };
+}
+
+function findChamaMember(chama, { memberId = "", phone = "" } = {}) {
+  const members = Array.isArray(chama?.members) ? chama.members : [];
+  const wantedId = String(memberId || "").trim();
+  if (wantedId) {
+    const byId = members.find((member) => String(member?.id) === wantedId);
+    if (byId) return byId;
+  }
+  const wantedPhone = normalizeKenyanPhone(phone);
+  if (wantedPhone) {
+    return (
+      members.find(
+        (member) => normalizeKenyanPhone(member?.phone) === wantedPhone
+      ) || null
+    );
+  }
+  return null;
+}
+
+async function settleChamaContribution(chama, providerReference, { success, reason = "", mpesaReceipt = "" } = {}) {
+  const ref = String(providerReference || "").trim();
+  const history = Array.isArray(chama?.history) ? [...chama.history] : [];
+  const pendingIndex = history.findIndex(
+    (entry) =>
+      String(entry?.providerReference || "") === ref &&
+      entry?.type === "pending_contribution" &&
+      String(entry?.status || "pending") === "pending"
+  );
+  if (pendingIndex === -1) {
+    return { chama, duplicate: true };
+  }
+
+  const pending = history[pendingIndex];
+  const now = new Date().toISOString();
+
+  if (!success) {
+    history[pendingIndex] = {
+      ...pending,
+      status: "failed",
+      reason: reason || null,
+      settled_at: now
+    };
+    const updated = await updateChama(chama.id, { history: history.slice(-100) });
+    return { chama: updated || chama, duplicate: false, failed: true, reason };
+  }
+
+  const memberId = String(pending.memberId || "");
+  const members = (Array.isArray(chama.members) ? chama.members : []).map((member) =>
+    String(member?.id) === memberId && member?.paidThisRound !== true
+      ? { ...member, paidThisRound: true }
+      : member
+  );
+  const amount = roundChama(pending.amount || chama.contribution_amount || 0);
+  const potBalance = roundChama(Number(chama.pot_balance || 0) + amount);
+
+  history[pendingIndex] = {
+    ...pending,
+    type: "contribution",
+    status: "completed",
+    mpesaReceipt: mpesaReceipt || null,
+    settled_at: now
+  };
+
+  const updated = await updateChama(chama.id, {
+    members,
+    pot_balance: potBalance,
+    history: history.slice(-100)
+  });
+
+  const settled = updated || { ...chama, members, pot_balance: potBalance, history };
+
+  const allPaid = members.length > 0 && members.every((member) => member?.paidThisRound === true);
+  const expectedPot = roundChama(Number(chama.contribution_amount || 0) * members.length);
+  if (chama.auto_payout && allPaid && potBalance >= expectedPot && potBalance >= MIN_MPESA_WITHDRAWAL_KES) {
+    try {
+      await payoutChamaPot(settled, { auto: true });
+    } catch (payoutErr) {
+      console.error("Chama auto-payout failed:", payoutErr.message);
+    }
+  }
+
+  return { chama: settled, duplicate: false };
+}
+
+async function payoutChamaPot(chama, { auto = false } = {}) {
+  const members = Array.isArray(chama?.members) ? chama.members : [];
+  if (!members.length) {
+    const err = new Error("This Chama has no members.");
+    err.statusCode = 400;
+    throw err;
+  }
+  const turnIndex = Math.min(
+    Math.max(0, Number(chama.current_turn_index) || 0),
+    members.length - 1
+  );
+  const recipient = members[turnIndex];
+  const phone = normalizeKenyanPhone(recipient?.phone);
+  const amount = roundChama(chama.pot_balance || 0);
+  if (!phone) {
+    const err = new Error("The current turn recipient has no valid M-Pesa number.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!Number.isFinite(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
+    const err = new Error(`The Chama pot needs at least KES ${MIN_MPESA_WITHDRAWAL_KES} to pay out.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return withWithdrawalLock(normalizeEmail(chama.owner_email), async () => {
+    const fresh = (await getChamaById(chama.id)) || chama;
+    const freshMembers = Array.isArray(fresh.members) ? fresh.members : [];
+    if (!freshMembers.length) {
+      const err = new Error("This Chama has no members.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const freshIndex = Math.min(
+      Math.max(0, Number(fresh.current_turn_index) || 0),
+      freshMembers.length - 1
+    );
+    const freshRecipient = freshMembers[freshIndex];
+    const freshPhone = normalizeKenyanPhone(freshRecipient?.phone);
+    const freshAmount = roundChama(fresh.pot_balance || 0);
+    if (!freshPhone || freshAmount < MIN_MPESA_WITHDRAWAL_KES) {
+      const err = new Error("The Chama pot is empty or the recipient is invalid. Nothing was sent.");
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const feeQuote = await getProwlpayTransferFee(freshAmount);
+    const idempotencyKey = `CHAMA-PAYOUT-${String(fresh.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40)}-R${Math.max(1, Number(fresh.current_round) || 1)}-T${freshIndex}`;
+    const transfer = await initiateProwlpayTransfer({
+      phone: freshPhone,
+      amount: freshAmount,
+      remarks: `Chama ${String(fresh.name || "").slice(0, 40)} round ${fresh.current_round || 1}`,
+      idempotencyKey
+    });
+
+    const now = new Date().toISOString();
+    const history = Array.isArray(fresh.history) ? [...fresh.history] : [];
+    history.push({
+      type: "payout",
+      round: Math.max(1, Number(fresh.current_round) || 1),
+      turnIndex: freshIndex,
+      toName: freshRecipient?.name || "",
+      toPhone: freshPhone,
+      amount: freshAmount,
+      fee: roundChama(feeQuote?.fee || 0),
+      transferId: transfer.transferId || "",
+      providerReference: transfer.providerReference || "",
+      status: String(transfer.status || "").toUpperCase() || "UNKNOWN",
+      auto: Boolean(auto),
+      date: now
+    });
+
+    const nextMembers = freshMembers.map((member) => ({ ...member, paidThisRound: false }));
+    const updated = await updateChama(fresh.id, {
+      pot_balance: 0,
+      members: nextMembers,
+      history: history.slice(-100),
+      current_round: Math.max(1, Number(fresh.current_round) || 1) + 1,
+      current_turn_index: (freshIndex + 1) % freshMembers.length
+    });
+
+    return {
+      ok: true,
+      chama: updated,
+      payout: {
+        toName: freshRecipient?.name || "",
+        toPhone: freshPhone,
+        amount: freshAmount,
+        fee: roundChama(feeQuote?.fee || 0),
+        round: Math.max(1, Number(fresh.current_round) || 1),
+        transferId: transfer.transferId || "",
+        status: String(transfer.status || "").toUpperCase() || "UNKNOWN"
+      }
+    };
+  });
+}
+
+app.get("/api/chamas", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const chamas = await listChamas(email);
+    return res.json({ ok: true, chamas });
+  } catch (err) {
+    console.error("GET /api/chamas failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not load Chama groups." });
+  }
+});
+
+app.post("/api/chamas", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const name = String(req.body?.name || "").trim();
+    if (name.length < 2 || name.length > 60) {
+      return res.status(400).json({ ok: false, error: "Give the Chama group a name (2–60 characters)." });
+    }
+    const contributionAmount = Math.round(Number(req.body?.contributionAmount));
+    if (!Number.isInteger(contributionAmount) || contributionAmount < MIN_MPESA_DEPOSIT_KES) {
+      return res.status(400).json({ ok: false, error: `Contribution amount must be a whole KES amount of at least ${MIN_MPESA_DEPOSIT_KES}.` });
+    }
+    const frequency = String(req.body?.frequency || "monthly").trim().toLowerCase();
+    if (!CHAMA_FREQUENCIES.has(frequency)) {
+      return res.status(400).json({ ok: false, error: "Frequency must be weekly, monthly or one_time." });
+    }
+    const rawMembers = Array.isArray(req.body?.members) ? req.body.members : [];
+    if (rawMembers.length < 2 || rawMembers.length > 20) {
+      return res.status(400).json({ ok: false, error: "A Chama needs between 2 and 20 members." });
+    }
+    const seenPhones = new Set();
+    const members = [];
+    for (const [index, raw] of rawMembers.entries()) {
+      const memberName = String(raw?.name || "").trim();
+      const phone = normalizeKenyanPhone(raw?.phone);
+      if (memberName.length < 2 || memberName.length > 60) {
+        return res.status(400).json({ ok: false, error: `Member ${index + 1} needs a name.` });
+      }
+      if (!phone) {
+        return res.status(400).json({ ok: false, error: `Member ${index + 1} needs a valid Kenyan M-Pesa number.` });
+      }
+      if (seenPhones.has(phone)) {
+        return res.status(400).json({ ok: false, error: "Each member needs a unique M-Pesa number." });
+      }
+      seenPhones.add(phone);
+      members.push({
+        id: String(raw?.id || "").trim() || `m${index + 1}`,
+        name: memberName,
+        phone,
+        turnOrder: index + 1,
+        paidThisRound: false
+      });
+    }
+
+    const chama = await createChama({
+      id: `chama_${crypto.randomUUID()}`,
+      owner_email: email,
+      name,
+      contribution_amount: contributionAmount,
+      frequency,
+      auto_payout: req.body?.autoPayout === true,
+      current_round: 1,
+      current_turn_index: 0,
+      pot_balance: 0,
+      members,
+      history: []
+    });
+    return res.status(201).json({ ok: true, chama });
+  } catch (err) {
+    console.error("POST /api/chamas failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not create the Chama group." });
+  }
+});
+
+app.get("/api/chamas/public/:id", async (req, res) => {
+  try {
+    const chama = await getChamaById(req.params.id);
+    if (!chama) {
+      return res.status(404).json({ ok: false, error: "This Chama group was not found." });
+    }
+    return res.json({ ok: true, chama: publicChamaSummary(chama) });
+  } catch (err) {
+    console.error("GET /api/chamas/public/:id failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not load this Chama group." });
+  }
+});
+
+app.post("/api/chamas/public/:id/contribute", stkLimiter, async (req, res) => {
+  try {
+    const chama = await getChamaById(req.params.id);
+    if (!chama) {
+      return res.status(404).json({ ok: false, error: "This Chama group was not found." });
+    }
+    const member = findChamaMember(chama, {
+      memberId: req.body?.memberId,
+      phone: req.body?.phone
+    });
+    if (!member) {
+      return res.status(404).json({ ok: false, error: "We could not match you to a member of this Chama." });
+    }
+    if (member.paidThisRound === true) {
+      return res.status(409).json({ ok: false, error: `${member.name} has already paid for this round.` });
+    }
+
+    const historyList = Array.isArray(chama.history) ? chama.history : [];
+    const existingPending = historyList.find(
+      (entry) =>
+        entry?.type === "pending_contribution" &&
+        String(entry?.status || "pending") === "pending" &&
+        String(entry?.memberId || "") === String(member.id) &&
+        Number(entry?.round || 0) === Math.max(1, Number(chama.current_round) || 1)
+    );
+    if (existingPending?.providerReference) {
+      return res.json({
+        ok: true,
+        reference: existingPending.providerReference,
+        amount: Number(chama.contribution_amount) || 0,
+        memberName: member.name,
+        alreadyPending: true
+      });
+    }
+
+    const phone = normalizeKenyanPhone(member.phone);
+    if (!phone) {
+      return res.status(400).json({ ok: false, error: "This member has no valid M-Pesa number on file." });
+    }
+    const amount = Math.round(Number(chama.contribution_amount));
+    if (!Number.isInteger(amount) || amount < MIN_MPESA_DEPOSIT_KES) {
+      return res.status(400).json({ ok: false, error: "This Chama's contribution amount is invalid." });
+    }
+    const round = Math.max(1, Number(chama.current_round) || 1);
+    const ts = Date.now();
+    const stk = await initiateStkPush({
+      phone,
+      amount,
+      reference: `MONTE-CHAMA-${String(chama.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40)}-R${round}-${String(member.id).replace(/[^A-Za-z0-9_-]/g, "")}-${ts}`
+    });
+
+    const nextHistory = [
+      ...historyList,
+      {
+        type: "pending_contribution",
+        status: "pending",
+        providerReference: stk.providerReference,
+        txReference: stk.reference || "",
+        memberId: String(member.id),
+        memberName: member.name,
+        phone,
+        amount,
+        round,
+        created_at: new Date().toISOString()
+      }
+    ].slice(-100);
+    await updateChama(chama.id, { history: nextHistory });
+
+    return res.json({
+      ok: true,
+      reference: stk.providerReference,
+      amount,
+      memberName: member.name,
+      phone,
+      status: "pending"
+    });
+  } catch (err) {
+    console.error("POST /api/chamas/public/:id/contribute failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not send the M-Pesa prompt." });
+  }
+});
+
+app.get("/api/chamas/public/:id/status/:reference", async (req, res) => {
+  try {
+    const chama = await getChamaById(req.params.id);
+    if (!chama) {
+      return res.status(404).json({ ok: false, error: "This Chama group was not found." });
+    }
+    const ref = String(req.params.reference || "").trim();
+    const historyList = Array.isArray(chama.history) ? chama.history : [];
+    const entry = historyList.find(
+      (item) =>
+        (item?.type === "pending_contribution" || item?.type === "contribution") &&
+        String(item?.providerReference || "") === ref
+    );
+    if (!entry) {
+      return res.status(404).json({ ok: false, error: "Contribution not found." });
+    }
+    if (entry.type === "contribution" || String(entry.status || "") === "completed") {
+      return res.json({ ok: true, status: "completed" });
+    }
+    if (String(entry.status || "") === "failed") {
+      return res.json({ ok: true, status: "failed", reason: entry.reason || "M-Pesa payment failed." });
+    }
+    const live = await getStkPushStatus(ref);
+    const liveStatus = String(live.status || "PENDING").toUpperCase();
+    if (["PAID", "COMPLETED", "SUCCESS"].includes(liveStatus)) {
+      await settleChamaContribution(chama, ref, { success: true, mpesaReceipt: live.mpesaReceipt || "" });
+      return res.json({ ok: true, status: "completed" });
+    }
+    if (["FAILED", "CANCELLED"].includes(liveStatus)) {
+      await settleChamaContribution(chama, ref, {
+        success: false,
+        reason: live.reason || (liveStatus === "CANCELLED" ? "Payment was cancelled." : "M-Pesa payment failed.")
+      });
+      return res.json({ ok: true, status: "failed" });
+    }
+    return res.json({ ok: true, status: "pending" });
+  } catch (err) {
+    console.error("GET /api/chamas/public/:id/status failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not check payment status." });
+  }
+});
+
+app.post("/api/chamas/:id/payout", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const chama = await getChamaById(req.params.id);
+    if (!chama) {
+      return res.status(404).json({ ok: false, error: "Chama group not found." });
+    }
+    if (normalizeEmail(chama.owner_email) !== email) {
+      return res.status(403).json({ ok: false, error: "Only the group admin can send the round payout." });
+    }
+    const result = await payoutChamaPot(chama, { auto: false });
+    return res.json(result);
+  } catch (err) {
+    console.error("POST /api/chamas/:id/payout failed:", err.message);
+    return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not send the Chama payout." });
+  }
+});
+
 app.get(
   "/api/prowlpay/withdraw/:reference/status",
   requireWalletAuth,
@@ -1994,11 +2441,6 @@ app.post("/api/prowlpay/callback", async (req, res) => {
       return res.status(200).json({ ok: true, ignored: true });
     }
 
-    const deposit = await getDepositByReference(reference);
-    if (!deposit) {
-      return res.status(200).json({ ok: true, ignored: true });
-    }
-
     const resultCode = data?.result_code ?? data?.ResultCode ?? body.result_code;
     const reason = String(
       data?.result_desc || data?.ResultDesc || data?.reason || data?.error_message || ""
@@ -2028,6 +2470,25 @@ app.post("/api/prowlpay/callback", async (req, res) => {
         resultCode !== null &&
         String(resultCode) !== "0" &&
         String(resultCode) !== "");
+
+    // Chama contributions are tracked on the monte_chamas row, not wallet_deposits.
+    const chama = await findChamaByContributionReference(reference);
+    if (chama) {
+      if (isSuccess) {
+        await settleChamaContribution(chama, reference, { success: true, mpesaReceipt });
+      } else if (isFailure) {
+        await settleChamaContribution(chama, reference, {
+          success: false,
+          reason: reason || (rawStatus === "CANCELLED" ? "Payment cancelled by user." : "M-Pesa payment failed.")
+        });
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    const deposit = await getDepositByReference(reference);
+    if (!deposit) {
+      return res.status(200).json({ ok: true, ignored: true });
+    }
 
     if (isSuccess) {
       await finalizeDepositCredit(deposit, { mpesaReceipt });

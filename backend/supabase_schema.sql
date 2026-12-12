@@ -882,3 +882,30 @@ revoke all on function public.monte_wallet_transfer(text, text, numeric, jsonb, 
 grant execute on function public.monte_wallet_transfer(text, text, numeric, jsonb, jsonb)
   to service_role;
 
+
+-- Chama & Groups: rotating savings circles with ProwlPay STK Push contributions
+-- and B2C pot payouts. Managed exclusively by the backend service role.
+create table if not exists public.monte_chamas (
+  id text primary key,
+  owner_email text not null,
+  name text not null,
+  contribution_amount numeric not null,
+  frequency text not null default 'monthly'
+    check (frequency in ('weekly', 'monthly', 'one_time')),
+  auto_payout boolean not null default false,
+  current_round integer not null default 1,
+  current_turn_index integer not null default 0,
+  pot_balance numeric not null default 0,
+  members jsonb not null default '[]'::jsonb,
+  history jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_monte_chamas_owner on public.monte_chamas(owner_email);
+
+alter table public.monte_chamas enable row level security;
+
+drop policy if exists "Allow backend chama access" on public.monte_chamas;
+revoke all on table public.monte_chamas from anon, authenticated;
+grant all on table public.monte_chamas to service_role;

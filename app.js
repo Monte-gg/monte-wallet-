@@ -69,6 +69,11 @@
       title: "Locked savings",
       subtitle: "Keep goals separate from your everyday spending money."
     },
+    chama: {
+      eyebrow: "Chama & Groups",
+      title: "Chama & Groups",
+      subtitle: "Rotate contributions with friends and family — the pot pays one member each round."
+    },
     receipts: {
       eyebrow: "Receipts",
       title: "Transaction receipts",
@@ -117,6 +122,7 @@
     referralCode: new URLSearchParams(window.location.search).get("ref") || "",
     receiptsQuery: "",
     receiptsFilter: "all",
+    chamas: [],
     privacyHidden: false,
     virtualCardRevealed: false,
     virtualCardFrozen: false,
@@ -151,6 +157,8 @@
   let withdrawalRequest = null;
   let transferRequest = null;
   const withdrawalPolls = new Set();
+  let chamasLoadedAt = 0;
+  let chamaDraftMembers = [];
 
   /* ---------- 3. Tiny helpers ---------- */
 
@@ -1029,6 +1037,17 @@
   }
 
   function init() {
+    // Public Chama contribution links work without a wallet login.
+    try {
+      const chamaParam = new URLSearchParams(window.location.search).get("chama");
+      if (chamaParam) {
+        renderPublicChama(chamaParam);
+        return;
+      }
+    } catch (error) {
+      console.error("Chama link check failed:", error);
+    }
+
     // Keep the entry points available even if a secondary widget fails during
     // startup. In particular, Preview and Log in must not depend on every
     // dashboard-specific listener binding successfully.
@@ -1202,6 +1221,7 @@
       activity: renderActivity,
       bills: renderBills,
       savings: renderSavings,
+      chama: renderChamas,
       receipts: renderReceipts,
       overview: renderOverview
     }[view];
@@ -2068,6 +2088,483 @@
       .join("");
   }
 
+  /* ---------- 11c. Chama & Groups ---------- */
+
+  const CHAMA_FREQUENCY_LABELS = {
+    weekly: "Weekly",
+    monthly: "Monthly",
+    one_time: "One-time Split"
+  };
+
+  const SAMPLE_CHAMA = {
+    id: "sample-chama",
+    name: "Friends Monthly Chama",
+    contributionAmount: 500,
+    frequency: "monthly",
+    autoPayout: true,
+    currentRound: 1,
+    potBalance: 1000,
+    currentRecipientName: "Brian Otieno",
+    members: [
+      { id: "s1", name: "You (sample)", paidThisRound: true },
+      { id: "s2", name: "Brian Otieno", paidThisRound: false },
+      { id: "s3", name: "Mercy Wanjiku", paidThisRound: true }
+    ],
+    sample: true
+  };
+
+  function chamaInviteLink(id) {
+    const base = `${window.location.protocol}//${window.location.host}${window.location.pathname}`;
+    return `${base}?chama=${encodeURIComponent(id)}`;
+  }
+
+  function chamaGroupCard(chama) {
+    const members = Array.isArray(chama.members) ? chama.members : [];
+    const paidCount = members.filter((member) => member.paidThisRound).length;
+    const potTarget = round2(Number(chama.contributionAmount || 0) * members.length);
+    const pot = round2(Number(chama.potBalance || 0));
+    const turnIndex = Math.min(
+      Math.max(0, Number(chama.current_turn_index) || 0),
+      Math.max(0, members.length - 1)
+    );
+    const recipient = members[turnIndex] || null;
+    const recipientLabel = chama.currentRecipientName || recipient?.name || "Next in line";
+    const recipientPhone = recipient?.phone ? ` · ${recipient.phone}` : "";
+    const paidPct = potTarget > 0 ? Math.min(100, Math.round((pot / potTarget) * 100)) : 0;
+
+    return `
+      <article class="chama-card">
+        <div class="chama-card-head">
+          <div>
+            <h3>${escapeHtml(chama.name)}</h3>
+            <p class="chama-card-sub">KES ${formatMoney(Number(chama.contributionAmount || 0)).replace(/[^\d.,]/g, "")} per person · ${CHAMA_FREQUENCY_LABELS[chama.frequency] || chama.frequency}${chama.autoPayout ? " · Auto-payout" : ""}</p>
+          </div>
+          <span class="status-pill good">Round ${Math.max(1, Number(chama.current_round) || 1)}</span>
+        </div>
+        <div class="chama-turn">
+          <span>Current turn</span>
+          <strong>${escapeHtml(recipientLabel)}${escapeHtml(recipientPhone)}</strong>
+        </div>
+        <div class="chama-progress">
+          <div class="chama-progress-bar"><span style="width:${paidPct}%"></span></div>
+          <p>${paidCount} of ${members.length} paid · ${formatMoney(pot)} / ${formatMoney(potTarget)} in pot</p>
+        </div>
+        <div class="chama-member-chips">
+          ${members
+            .map(
+              (member) => `
+            <span class="chama-chip ${member.paidThisRound ? "is-paid" : ""}">
+              ${member.paidThisRound ? icon("check") : ""}${escapeHtml(member.name)}
+            </span>`
+            )
+            .join("")}
+        </div>
+        <div class="chama-card-actions">
+          <button class="bill-action" type="button" data-chama-copy="${escapeHtml(chama.id)}" title="Copy invite link">${icon("link")}</button>
+          <button class="bill-action" type="button" data-chama-whatsapp="${escapeHtml(chama.id)}" title="Share on WhatsApp">WA</button>
+          ${chama.sample
+            ? `<button class="btn btn-soft btn-small" type="button" data-guest-cta>Create free account</button>`
+            : `<button class="btn btn-primary btn-small" type="button" data-chama-payout="${escapeHtml(chama.id)}" ${pot >= 10 ? "" : "disabled"}>Send Round Payout Now</button>`}
+        </div>
+      </article>
+    `;
+  }
+
+  function renderChamaSummary() {
+    const potEl = $("#chama-pot-total");
+    const countEl = $("#chama-groups-count");
+    if (!potEl || !countEl) return;
+    if (state.isGuest) {
+      potEl.textContent = formatMoney(SAMPLE_CHAMA.potBalance);
+      countEl.textContent = "1 sample";
+      return;
+    }
+    const groups = state.chamas || [];
+    const totalPot = groups.reduce((sum, chama) => sum + round2(Number(chama.pot_balance || 0)), 0);
+    potEl.textContent = formatMoney(totalPot);
+    countEl.textContent = `${groups.length} group${groups.length === 1 ? "" : "s"}`;
+  }
+
+  function renderChamaList() {
+    const container = $("#chama-list");
+    if (!container) return;
+    if (state.isGuest) {
+      container.innerHTML = `
+        <div class="chama-sample-note">
+          <strong>Preview mode</strong>
+          <p>You're seeing a sample Chama. Create a free account to start a real one — contributions and payouts run on live M-Pesa via ProwlPay.</p>
+        </div>
+        ${chamaGroupCard(SAMPLE_CHAMA)}
+      `;
+      return;
+    }
+    const groups = state.chamas || [];
+    if (!groups.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <span class="empty-state-icon">${icon("users")}</span>
+          <h3>No Chama groups yet</h3>
+          <p>Create a group, share the invite link, and let M-Pesa collect everyone's contribution each round.</p>
+          <button class="btn btn-soft" type="button" data-open-dialog="chama">${icon("plus")} New Chama / Split</button>
+        </div>
+      `;
+      return;
+    }
+    container.innerHTML = groups.map(chamaGroupCard).join("");
+  }
+
+  function normalizeChama(row) {
+    if (!row || typeof row !== "object") return row;
+    return {
+      ...row,
+      contributionAmount: Number(row.contributionAmount ?? row.contribution_amount) || 0,
+      potBalance: Number(row.potBalance ?? row.pot_balance) || 0,
+      autoPayout: row.autoPayout ?? Boolean(row.auto_payout),
+      currentRound: Number(row.currentRound ?? row.current_round) || 1,
+      currentTurnIndex: Number(row.currentTurnIndex ?? row.current_turn_index) || 0
+    };
+  }
+
+  async function loadChamas() {
+    if (state.isGuest || !state.user) {
+      chamasLoadedAt = Date.now();
+      return;
+    }
+    const response = await apiFetch("/api/chamas", { timeoutMs: 15_000 });
+    if (response.ok && Array.isArray(response.data?.chamas)) {
+      state.chamas = response.data.chamas.map(normalizeChama);
+      chamasLoadedAt = Date.now();
+      renderChamaSummary();
+      renderChamaList();
+    }
+  }
+
+  async function renderChamas() {
+    renderChamaSummary();
+    renderChamaList();
+    if (!state.isGuest && Date.now() - chamasLoadedAt > 20_000) {
+      await loadChamas();
+    }
+  }
+
+  function openChamaDialog() {
+    $("#chama-form")?.reset();
+    clearFormError("chama-error");
+    if (!chamaDraftMembers.length) {
+      chamaDraftMembers = [
+        { name: "", phone: "" },
+        { name: "", phone: "" }
+      ];
+    }
+    renderChamaMemberRows();
+    openDialog("chama-dialog");
+  }
+
+  function renderChamaMemberRows() {
+    const container = $("#chama-members-list");
+    if (!container) return;
+    container.innerHTML = chamaDraftMembers
+      .map(
+        (member, index) => `
+        <div class="chama-member-row" data-chama-member-row="${index}">
+          <span class="chama-turn-badge">#${index + 1}</span>
+          <input type="text" class="chama-member-name" data-chama-member-name="${index}" maxlength="60" placeholder="Member name" value="${escapeHtml(member.name || "")}" />
+          <input type="tel" class="chama-member-phone" data-chama-member-phone="${index}" inputmode="tel" placeholder="07xx M-Pesa number" value="${escapeHtml(member.phone || "")}" />
+          <span class="chama-member-controls">
+            <button type="button" class="bill-action" data-chama-move="${index}:-1" title="Move up" aria-label="Move member up">${icon("arrow-up")}</button>
+            <button type="button" class="bill-action" data-chama-move="${index}:1" title="Move down" aria-label="Move member down">${icon("arrow-down")}</button>
+            <button type="button" class="bill-action danger" data-chama-remove="${index}" title="Remove member" aria-label="Remove member">${icon("trash")}</button>
+          </span>
+        </div>`
+      )
+      .join("");
+  }
+
+  function syncChamaDraftFromDom() {
+    $$("#chama-members-list [data-chama-member-name]").forEach((input) => {
+      const index = Number(input.dataset.chamaMemberName);
+      if (chamaDraftMembers[index]) chamaDraftMembers[index].name = input.value;
+    });
+    $$("#chama-members-list [data-chama-member-phone]").forEach((input) => {
+      const index = Number(input.dataset.chamaMemberPhone);
+      if (chamaDraftMembers[index]) chamaDraftMembers[index].phone = input.value;
+    });
+  }
+
+  async function handleChamaSubmit(event) {
+    event.preventDefault();
+    clearFormError("chama-error");
+    syncChamaDraftFromDom();
+
+    const name = $("#chama-name").value.trim();
+    const amountResult = amountFrom($("#chama-amount"));
+    const frequency = $("#chama-frequency")?.value || "monthly";
+    const autoPayout = $("#chama-auto-payout")?.checked === true;
+
+    if (name.length < 2) {
+      setFormError("chama-error", "Give the Chama group a name.");
+      return;
+    }
+    if (amountResult.error || !Number.isInteger(amountResult.value) || amountResult.value < 10) {
+      setFormError("chama-error", "Contribution must be a whole KES amount of at least 10.");
+      return;
+    }
+
+    const members = chamaDraftMembers
+      .map((member, index) => ({
+        id: `m${index + 1}`,
+        name: String(member.name || "").trim(),
+        phone: String(member.phone || "").trim()
+      }))
+      .filter((member) => member.name || member.phone);
+
+    if (members.length < 2) {
+      setFormError("chama-error", "Add at least 2 members with names and M-Pesa numbers.");
+      return;
+    }
+    for (const [index, member] of members.entries()) {
+      if (member.name.length < 2) {
+        setFormError("chama-error", `Member ${index + 1} needs a name.`);
+        return;
+      }
+      if (!isKenyanMpesaPhone(member.phone)) {
+        setFormError("chama-error", `Member ${index + 1} needs a valid Kenyan M-Pesa number.`);
+        return;
+      }
+    }
+
+    const submit = $("#chama-submit");
+    submit.disabled = true;
+    submit.textContent = "Creating…";
+    try {
+      const response = await apiFetch("/api/chamas", {
+        method: "POST",
+        body: { name, contributionAmount: amountResult.value, frequency, autoPayout, members },
+        timeoutMs: 20_000
+      });
+      if (!response.ok || !response.data?.ok || !response.data?.chama) {
+        setFormError("chama-error", response.data?.error || "Could not create the Chama group.");
+        return;
+      }
+      state.chamas = [normalizeChama(response.data.chama), ...(state.chamas || [])];
+      chamaDraftMembers = [];
+      $("#chama-dialog").close();
+      chamasLoadedAt = Date.now();
+      renderChamaSummary();
+      renderChamaList();
+      showToast("Chama created", `${name} is ready — share the invite link so members can pay via M-Pesa.`, "success");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Create Chama";
+    }
+  }
+
+  async function copyChamaInvite(chamaId) {
+    const link = chamaInviteLink(chamaId);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(link);
+      showToast("Invite link copied", "Share it with your Chama members.", "success");
+    } catch {
+      showToast("Invite link", link, "info");
+    }
+  }
+
+  function shareChamaWhatsApp(chamaId) {
+    const chama = (state.chamas || []).find((item) => item.id === chamaId) ||
+      (chamaId === SAMPLE_CHAMA.id ? SAMPLE_CHAMA : null);
+    if (!chama) return;
+    const link = chamaInviteLink(chamaId);
+    const amount = Number(chama.contributionAmount || chama.contribution_amount || 0);
+    const text = encodeURIComponent(
+      `Join my Chama "${chama.name}" on Monte Wallet! Everyone contributes KES ${amount} via M-Pesa each round. Pay here: ${link}`
+    );
+    window.open(`https://wa.me/?text=${text}`, "_blank", "noopener");
+  }
+
+  async function payoutChamaNow(chamaId) {
+    const chama = (state.chamas || []).find((item) => item.id === chamaId);
+    if (!chama) return;
+    const pot = round2(Number(chama.pot_balance || 0));
+    if (pot < 10) {
+      showToast("Pot too small", "The pot needs at least KES 10 before a payout can be sent.", "info");
+      return;
+    }
+    if (!window.confirm(`Send KES ${pot.toFixed(2)} from the pot to the current turn member via M-Pesa?`)) return;
+
+    const response = await apiFetch(`/api/chamas/${encodeURIComponent(chamaId)}/payout`, {
+      method: "POST",
+      body: {},
+      timeoutMs: 40_000
+    });
+    if (response.ok && response.data?.ok) {
+      const updated = response.data.chama ? normalizeChama(response.data.chama) : null;
+      if (updated) {
+        state.chamas = (state.chamas || []).map((item) => (item.id === chamaId ? updated : item));
+      }
+      renderChamaSummary();
+      renderChamaList();
+      const payout = response.data.payout || {};
+      showToast(
+        "Chama payout sent",
+        `${formatMoney(payout.amount || pot)} was sent to ${payout.toName || "the current turn member"} via M-Pesa.`,
+        "success"
+      );
+      return;
+    }
+    showToast("Payout failed", response.data?.error || "Could not send the Chama payout.", "error");
+  }
+
+  /* ---------- Public Chama contribution page (?chama=<id>) ---------- */
+
+  async function renderPublicChama(chamaId) {
+    const publicView = $("#chama-public");
+    const body = $("#chama-public-body");
+    if (!publicView || !body) return;
+    $("#guest-app").hidden = true;
+    $("#app-shell").hidden = true;
+    publicView.hidden = false;
+    document.title = "Chama Contribution — Monte Wallet";
+
+    const showError = (message) => {
+      body.innerHTML = `
+        <div class="chama-public-error">
+          <span class="dialog-icon coral">${icon("alert")}</span>
+          <h2>Chama unavailable</h2>
+          <p>${escapeHtml(message)}</p>
+        </div>`;
+    };
+
+    const response = await apiFetch(`/api/chamas/public/${encodeURIComponent(chamaId)}`, { timeoutMs: 20_000 });
+    const chama = response.data?.chama;
+    if (!response.ok || !chama) {
+      showError(response.data?.error || "This Chama group could not be loaded. Check the link and try again.");
+      return;
+    }
+
+    const members = Array.isArray(chama.members) ? chama.members : [];
+    const paidCount = members.filter((member) => member.paidThisRound).length;
+    const potTarget = round2(Number(chama.contributionAmount || 0) * members.length);
+    let selectedMemberId = members.length === 1 ? members[0].id : "";
+    let pollTimer = null;
+
+    const renderPayState = (html) => {
+      const slot = $("#chama-pay-slot");
+      if (slot) slot.innerHTML = html;
+    };
+
+    const pollContribution = async (reference) => {
+      if (pollTimer) window.clearInterval(pollTimer);
+      let attempts = 0;
+      pollTimer = window.setInterval(async () => {
+        attempts += 1;
+        if (attempts > 36) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+          renderPayState(`<p class="form-hint">Still waiting for M-Pesa confirmation. Your contribution will be recorded automatically once Safaricom confirms.</p>`);
+          return;
+        }
+        const statusRes = await apiFetch(
+          `/api/chamas/public/${encodeURIComponent(chamaId)}/status/${encodeURIComponent(reference)}`,
+          { timeoutMs: 15_000 }
+        );
+        const status = String(statusRes.data?.status || "").toLowerCase();
+        if (status === "completed") {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+          renderPayState(`
+            <div class="chama-pay-success">
+              <span class="dialog-icon lime">${icon("check")}</span>
+              <h3>Payment received!</h3>
+              <p>Your ${formatMoney(chama.contributionAmount)} contribution to <strong>${escapeHtml(chama.name)}</strong> is confirmed. Round ${chama.currentRound} progress updated.</p>
+              <button class="btn btn-primary btn-full" type="button" onclick="location.reload()">Done</button>
+            </div>`);
+          return;
+        }
+        if (status === "failed") {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+          renderPayState(`<p class="form-error">The M-Pesa payment failed or was cancelled. You can try again.</p>`);
+        }
+      }, 5000);
+    };
+
+    body.innerHTML = `
+      <div class="chama-public-head">
+        <span class="dialog-icon lime">${icon("users")}</span>
+        <h2>${escapeHtml(chama.name)}</h2>
+        <p>Chama contribution · Round ${Math.max(1, Number(chama.currentRound) || 1)}</p>
+      </div>
+      <div class="chama-public-stats">
+        <div><span>Each person pays</span><strong>${formatMoney(chama.contributionAmount)}</strong></div>
+        <div><span>In the pot</span><strong>${formatMoney(chama.potBalance)}</strong></div>
+        <div><span>Paid this round</span><strong>${paidCount} of ${members.length}</strong></div>
+      </div>
+      <p class="chama-public-turn">Next to receive: <strong>${escapeHtml(chama.currentRecipientName || "TBA")}</strong></p>
+      <div class="chama-member-chips">
+        ${members
+          .map(
+            (member) => `
+          <button type="button" class="chama-chip chama-pick ${member.paidThisRound ? "is-paid" : ""} ${member.id === selectedMemberId ? "is-selected" : ""}" data-public-member="${escapeHtml(member.id)}" ${member.paidThisRound ? "disabled" : ""}>
+            ${member.paidThisRound ? icon("check") : ""}${escapeHtml(member.name)}${member.paidThisRound ? " · Paid" : ""}
+          </button>`
+          )
+          .join("")}
+      </div>
+      <div class="chama-public-pay">
+        <label class="field">
+          <span>Or enter your M-Pesa number</span>
+          <input type="tel" id="chama-public-phone" inputmode="tel" placeholder="07xx M-Pesa number" />
+        </label>
+        <div id="chama-pay-slot">
+          <button class="btn btn-primary btn-full" type="button" id="chama-public-pay-btn" ${members.every((m) => m.paidThisRound) ? "disabled" : ""}>
+            Pay ${formatMoney(chama.contributionAmount)} via M-Pesa
+          </button>
+        </div>
+        <p class="form-hint">You'll get an STK Push prompt on your phone. Enter your M-Pesa PIN to confirm — no wallet login needed.</p>
+      </div>`;
+
+    const attemptPay = async () => {
+      const memberId = selectedMemberId;
+      const phone = String($("#chama-public-phone")?.value || "").trim();
+      if (!memberId && !phone) {
+        renderPayState(`<p class="form-error">Pick your name above or enter your M-Pesa number.</p>`);
+        return;
+      }
+      const btn = $("#chama-public-pay-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Sending STK Push…";
+      }
+      const res = await apiFetch(`/api/chamas/public/${encodeURIComponent(chamaId)}/contribute`, {
+        method: "POST",
+        body: { memberId: memberId || undefined, phone: phone || undefined },
+        timeoutMs: 30_000
+      });
+      if (!res.ok || !res.data?.ok || !res.data?.reference) {
+        renderPayState(`<p class="form-error">${escapeHtml(res.data?.error || "Could not send the M-Pesa prompt. Try again.")}</p>
+          <button class="btn btn-primary btn-full" type="button" id="chama-public-pay-btn">Pay ${formatMoney(chama.contributionAmount)} via M-Pesa</button>`);
+        $("#chama-public-pay-btn")?.addEventListener("click", attemptPay);
+        return;
+      }
+      renderPayState(`
+        <div class="chama-pay-waiting">
+          <p><strong>STK Push sent to ${escapeHtml(res.data.phone || phone || "your phone")}.</strong></p>
+          <p>Check your phone and enter your M-Pesa PIN to complete the ${formatMoney(res.data.amount || chama.contributionAmount)} contribution.</p>
+        </div>`);
+      pollContribution(res.data.reference);
+    };
+
+    $("#chama-public-pay-btn")?.addEventListener("click", attemptPay);
+
+    $$("#chama-public-body [data-public-member]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        selectedMemberId = chip.dataset.publicMember;
+        $$("#chama-public-body [data-public-member]").forEach((el) => el.classList.toggle("is-selected", el === chip));
+      });
+    });
+  }
+
   /* ---------- 11b. Receipts view ---------- */
 
   function renderReceipts() {
@@ -2891,6 +3388,14 @@
     paymentLinkForm?.addEventListener("submit", handlePaymentLinkSubmit);
     allocateForm?.addEventListener("submit", handleAllocateSubmit);
     billForm?.addEventListener("submit", handleBillSubmit);
+    $("#chama-form")?.addEventListener("submit", handleChamaSubmit);
+    $("#chama-add-member")?.addEventListener("click", () => {
+      syncChamaDraftFromDom();
+      if (chamaDraftMembers.length < 20) {
+        chamaDraftMembers.push({ name: "", phone: "" });
+        renderChamaMemberRows();
+      }
+    });
     goalForm?.addEventListener("submit", handleGoalSubmit);
     contributeForm?.addEventListener("submit", handleContributeSubmit);
     methodForm?.addEventListener("submit", handleMethodSubmit);
@@ -3214,6 +3719,43 @@
     const billCopy = event.target.closest("[data-bill-copy]");
     if (billCopy) { copyBillDetails(billCopy.dataset.billCopy); return; }
 
+    const chamaCopy = event.target.closest("[data-chama-copy]");
+    if (chamaCopy) { copyChamaInvite(chamaCopy.dataset.chamaCopy); return; }
+
+    const chamaWhatsapp = event.target.closest("[data-chama-whatsapp]");
+    if (chamaWhatsapp) { shareChamaWhatsApp(chamaWhatsapp.dataset.chamaWhatsapp); return; }
+
+    const chamaPayout = event.target.closest("[data-chama-payout]");
+    if (chamaPayout) { payoutChamaNow(chamaPayout.dataset.chamaPayout); return; }
+
+    const chamaMove = event.target.closest("[data-chama-move]");
+    if (chamaMove) {
+      syncChamaDraftFromDom();
+      const [rawIndex, rawDir] = String(chamaMove.dataset.chamaMove).split(":");
+      const index = Number(rawIndex);
+      const direction = Number(rawDir);
+      const target = index + direction;
+      if (index >= 0 && target >= 0 && target < chamaDraftMembers.length) {
+        [chamaDraftMembers[index], chamaDraftMembers[target]] = [chamaDraftMembers[target], chamaDraftMembers[index]];
+        renderChamaMemberRows();
+      }
+      return;
+    }
+
+    const chamaRemove = event.target.closest("[data-chama-remove]");
+    if (chamaRemove) {
+      syncChamaDraftFromDom();
+      const index = Number(chamaRemove.dataset.chamaRemove);
+      if (chamaDraftMembers.length > 2) {
+        chamaDraftMembers.splice(index, 1);
+        renderChamaMemberRows();
+      }
+      return;
+    }
+
+    const guestCta = event.target.closest("[data-guest-cta]");
+    if (guestCta) { guardGuestAction("create Chama groups"); return; }
+
     const billDelete = event.target.closest("[data-bill-delete]");
     if (billDelete) {
       deleteBill(billDelete.dataset.billDelete);
@@ -3291,6 +3833,10 @@
     }
     if (name === "bill") {
       openBillDialog();
+      return;
+    }
+    if (name === "chama") {
+      openChamaDialog();
       return;
     }
     if (name === "goal") {

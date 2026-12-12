@@ -504,3 +504,161 @@ export async function updateWalletWithdrawal({ email, transactionId, status, pat
     p_patch: patch
   });
 }
+
+/* ---------- Chama & Groups (Supabase monte_chamas + local JSON fallback) ---------- */
+
+const CHAMAS_FILE = path.join(DATA_DIR, "chamas.json");
+
+async function readLocalChamas() {
+  try {
+    const raw = await fs.readFile(CHAMAS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (err) {
+    if (err?.code === "ENOENT") return {};
+    throw err;
+  }
+}
+
+async function writeLocalChamas(data) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tempFile = `${CHAMAS_FILE}.tmp`;
+  await fs.writeFile(tempFile, JSON.stringify(data, null, 2), "utf8");
+  await fs.rename(tempFile, CHAMAS_FILE);
+}
+
+function chamaPayload(record) {
+  return {
+    id: String(record.id || ""),
+    owner_email: String(record.owner_email || "").trim().toLowerCase(),
+    name: String(record.name || "").trim(),
+    contribution_amount: Number(record.contribution_amount),
+    frequency: String(record.frequency || "monthly"),
+    auto_payout: Boolean(record.auto_payout),
+    current_round: Math.max(1, Number(record.current_round) || 1),
+    current_turn_index: Math.max(0, Number(record.current_turn_index) || 0),
+    pot_balance: Number(record.pot_balance) || 0,
+    members: Array.isArray(record.members) ? record.members : [],
+    history: Array.isArray(record.history) ? record.history : [],
+    created_at: record.created_at || new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+}
+
+export async function listChamas(ownerEmail) {
+  const email = String(ownerEmail || "").trim().toLowerCase();
+  let remote = [];
+  let remoteOk = false;
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `monte_chamas?owner_email=eq.${encodeURIComponent(email)}&order=created_at.desc&select=*`
+      );
+      remote = Array.isArray(rows) ? rows : [];
+      remoteOk = true;
+    } catch (err) {
+      console.warn("[store] Supabase chama list failed, using local fallback:", err.message);
+    }
+  }
+  // Merge the local fallback store so groups created while Supabase writes
+  // were unavailable (e.g. missing service-role key) still show up.
+  const chamas = await readLocalChamas();
+  const local = Object.values(chamas)
+    .filter((item) => String(item?.owner_email || "").toLowerCase() === email)
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  if (!remoteOk) return local;
+  const seen = new Set(remote.map((item) => String(item?.id)));
+  return [...remote, ...local.filter((item) => !seen.has(String(item?.id)))];
+}
+
+export async function getChamaById(id) {
+  const key = String(id || "").trim();
+  if (!key) return null;
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `monte_chamas?id=eq.${encodeURIComponent(key)}&select=*&limit=1`
+      );
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    } catch (err) {
+      console.warn("[store] Supabase chama read failed, using local fallback:", err.message);
+    }
+  }
+  const chamas = await readLocalChamas();
+  return chamas[key] || null;
+}
+
+export async function createChama(record) {
+  const payload = chamaPayload(record);
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest("monte_chamas", {
+        method: "POST",
+        prefer: "return=representation",
+        body: payload
+      });
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+      return payload;
+    } catch (err) {
+      console.warn("[store] Supabase chama create failed, using local fallback:", err.message);
+    }
+  }
+  const chamas = await readLocalChamas();
+  chamas[payload.id] = payload;
+  await writeLocalChamas(chamas);
+  return payload;
+}
+
+export async function updateChama(id, patch) {
+  const key = String(id || "").trim();
+  if (!key) return null;
+  const updateBody = { ...patch, updated_at: new Date().toISOString() };
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `monte_chamas?id=eq.${encodeURIComponent(key)}`,
+        {
+          method: "PATCH",
+          prefer: "return=representation",
+          body: updateBody
+        }
+      );
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    } catch (err) {
+      console.warn("[store] Supabase chama update failed, using local fallback:", err.message);
+    }
+  }
+  const chamas = await readLocalChamas();
+  if (!chamas[key]) return null;
+  chamas[key] = { ...chamas[key], ...updateBody };
+  await writeLocalChamas(chamas);
+  return chamas[key];
+}
+
+export async function findChamaByContributionReference(reference) {
+  const ref = String(reference || "").trim();
+  if (!ref) return null;
+  const needle = encodeURIComponent(
+    JSON.stringify([{ providerReference: ref, type: "pending_contribution" }])
+  );
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `monte_chamas?history=cs.${needle}&select=*&limit=1`
+      );
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+    } catch (err) {
+      console.warn("[store] Supabase chama reference lookup failed:", err.message);
+    }
+  }
+  const chamas = await readLocalChamas();
+  return (
+    Object.values(chamas).find((item) =>
+      (item?.history || []).some(
+        (entry) =>
+          String(entry?.providerReference || "") === ref &&
+          entry?.type === "pending_contribution"
+      )
+    ) || null
+  );
+}

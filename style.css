@@ -5332,9 +5332,26 @@ html[data-theme="dark"] .mpesa-fee-card {
   height: 100vh;
   max-height: 100vh;
   overflow-x: hidden;
+  overflow-x: clip;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgb(11 46 37 / 28%) transparent;
+}
+
+.app-main .content-wrap,
+.app-main .content,
+.app-main .activity-export-tools,
+.app-main .receipts-toolbar,
+.app-main .receipts-search-field,
+.app-main .activity-heading,
+.app-main .panel-heading {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-main .activity-export-tools,
+.app-main .receipts-toolbar {
+  flex-wrap: wrap;
 }
 
 .settings-grid {

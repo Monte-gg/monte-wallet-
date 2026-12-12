@@ -1211,7 +1211,11 @@
     }
 
     if (options.scroll !== false) {
-      $(".app-main")?.scrollTo({ top: 0, behavior: "smooth" });
+      const main = $(".app-main");
+      if (main) {
+        main.scrollLeft = 0;
+        main.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   }
 

@@ -268,6 +268,7 @@ export async function saveUser(user, previousEmail = null) {
       const walletWithMeta = {
         ...(user.wallet || {}),
         _meta: {
+          ...(user.wallet?._meta && typeof user.wallet._meta === "object" ? user.wallet._meta : {}),
           phone: user.phone || "",
           country: user.country || "Kenya",
           avatar: user.avatar || "",
@@ -318,6 +319,7 @@ export async function syncWalletUser(user, currentEmail) {
     p_wallet: {
       ...(user.wallet || {}),
       _meta: {
+        ...(user.wallet?._meta && typeof user.wallet._meta === "object" ? user.wallet._meta : {}),
         phone: user.phone || "",
         country: user.country || "Kenya",
         avatar: user.avatar || "",

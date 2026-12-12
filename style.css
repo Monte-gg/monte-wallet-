@@ -4048,12 +4048,23 @@ input[type="number"]::-webkit-inner-spin-button {
 .profile-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-areas: "profile security" "referral referral";
+  grid-template-areas: "profile referral";
   align-items: start;
   gap: 20px;
   width: 100%;
   min-width: 0;
 }
+
+.security-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.security-grid > *, .security-grid .settings-card { min-width: 0; }
 
 .profile-grid > #profile-card,
 .profile-grid > #security-card,
@@ -6339,6 +6350,216 @@ button.chama-chip.is-selected {
   color: var(--muted);
   font-size: 13px;
   padding: 30px 0;
+}
+
+/* ---------- Security section ---------- */
+.security-score-body {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.security-score-ring {
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  background: conic-gradient(var(--green, #2ba571) var(--score, 0%), var(--paper) 0);
+  position: relative;
+}
+
+.security-score-ring::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: var(--white);
+}
+
+.security-score-ring strong,
+.security-score-ring span {
+  position: relative;
+  z-index: 1;
+}
+
+.security-score-ring strong {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.security-score-ring span {
+  font-size: 9px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.security-score-details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.security-score-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.security-score-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--green, #2ba571), #c9f26c);
+  transition: width 300ms ease;
+}
+
+.security-protections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.security-protections li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.security-protections li span:nth-child(2) {
+  flex: 1 1 auto;
+}
+
+.security-protections em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.security-protections li.is-on em {
+  color: var(--green, #2ba571);
+}
+
+.security-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+  flex: 0 0 auto;
+}
+
+.security-protections li.is-on .security-dot {
+  background: var(--green, #2ba571);
+  box-shadow: 0 0 0 3px var(--green-soft, #e4f6ec);
+}
+
+.security-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.twofa-test-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.twofa-test-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.passkeys-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.passkey-item.is-preview {
+  opacity: 0.75;
+  border-style: dashed;
+}
+
+.passkey-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--green-soft, #e4f6ec);
+  color: var(--green, #2ba571);
+}
+
+.passkey-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.passkey-item > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.passkey-item strong {
+  display: block;
+  font-size: 12px;
+}
+
+.passkey-item small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.freeze-card.is-frozen {
+  border-color: #e5484d;
+}
+
+.freeze-card.is-frozen .panel-heading h2 {
+  color: #c4343b;
+}
+
+.auth-passkey-row {
+  margin-top: 14px;
+}
+
+.auth-passkey-row .btn .icon {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin-right: 6px;
+}
+
+@media (max-width: 760px) {
+  .security-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .security-score-body {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 640px) {

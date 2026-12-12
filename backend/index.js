@@ -6,6 +6,12 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse
+} from "@simplewebauthn/server";
+import {
   creditWalletDeposit,
   createChama,
   createDepositRecord,
@@ -47,6 +53,7 @@ import {
   sendDepositConfirmationEmail,
   sendLoginAlertEmail,
   sendPinResetEmail,
+  sendSecurityCodeEmail,
   sendWithdrawalAlertEmail,
   sendVerificationCodeEmail,
   sendWelcomeEmail
@@ -190,7 +197,7 @@ async function withWithdrawalLock(email, task) {
 
 function signToken(payload) {
   const data = Buffer.from(
-    JSON.stringify({ ...payload, sessionVersion: Number(payload.sessionVersion) || 0, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 })
+    JSON.stringify({ ...payload, sessionVersion: Number(payload.sessionVersion) || 0, exp: Number(payload.exp) || Date.now() + 30 * 24 * 60 * 60 * 1000 })
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(data).digest("base64url");
   return `${data}.${sig}`;
@@ -211,10 +218,17 @@ function verifyToken(token) {
   }
 }
 
+function verifySessionToken(token) {
+  const claims = verifyToken(token);
+  // Scoped tokens (e.g. 2FA login challenges) must never act as sessions.
+  if (!claims || claims.scope) return null;
+  return claims;
+}
+
 async function requireWalletAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  const claims = verifyToken(token);
+  const claims = verifySessionToken(token);
   if (!claims) {
     return res.status(401).json({ ok: false, error: "Authentication required. Please log in." });
   }
@@ -321,7 +335,11 @@ function defaultWallet(wallet = {}, phone = "") {
     methods,
     bills: Array.isArray(wallet.bills) ? wallet.bills : [],
     goals: Array.isArray(wallet.goals) ? wallet.goals : [],
-    transactions: Array.isArray(wallet.transactions) ? wallet.transactions.slice(0, 120) : []
+    transactions: Array.isArray(wallet.transactions) ? wallet.transactions.slice(0, 120) : [],
+    _meta:
+      wallet._meta && typeof wallet._meta === "object" && !Array.isArray(wallet._meta)
+        ? wallet._meta
+        : {}
   };
 }
 
@@ -676,6 +694,19 @@ app.post("/api/wallet/login", async (req, res) => {
       return res.status(401).json({ ok: false, error: "That PIN is not correct. Please try again." });
     }
 
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    if (security.email2fa.enabled) {
+      const code = issueSecurityOtp(user.email, "login");
+      sendSecurityCodeEmail({ email: user.email, name: user.fullName, code, purpose: "login" }).catch(() => {});
+      const twoFactorToken = signToken({
+        scope: "2fa-login",
+        email: user.email,
+        sessionVersion: Number(user.wallet?.sessionVersion) || 0,
+        exp: Date.now() + OTP_TTL_MS
+      });
+      return res.json({ ok: true, requiresTwoFactor: true, twoFactorToken });
+    }
+
     user.wallet = defaultWallet(user.wallet, user.phone);
     const timestamp = new Date().toISOString();
     const userAgent = String(req.get("user-agent") || "Browser").replace(/[\r\n]/g, " ").slice(0, 120);
@@ -716,6 +747,487 @@ app.post("/api/wallet/logout-all", requireWalletAuth, async (req, res) => {
   } catch (err) {
     console.error("POST /api/wallet/logout-all failed:", err.message);
     return res.status(500).json({ ok: false, error: "Could not end your other sessions." });
+  }
+});
+
+/* ---------- Account Security: 2FA, passkeys, withdrawal limit & freeze ---------- */
+
+const securityOtps = new Map(); // email -> { hash, expiresAt, attempts, purpose }
+const passkeyChallenges = new Map(); // key -> { challenge, rpId, expiresAt }
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_SECRET = (process.env.OTP_SECRET || TOKEN_SECRET || "monte-otp").trim();
+const WEBAUTHN_RP_NAME = "Monte Wallet";
+const WEBAUTHN_RP_IDS = String(process.env.WEBAUTHN_RP_IDS || "monte-gg.github.io,localhost,127.0.0.1")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+const WEBAUTHN_ORIGINS = String(
+  process.env.WEBAUTHN_ORIGINS ||
+    "https://monte-gg.github.io,http://localhost:8899,http://localhost:3000,http://127.0.0.1:8899,http://127.0.0.1:3000"
+)
+  .split(",")
+  .map((item) => item.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+function getSecurityMeta(wallet) {
+  const security = wallet?._meta?.security;
+  return security && typeof security === "object" && !Array.isArray(security) ? security : {};
+}
+
+function ensureSecurityMeta(user) {
+  if (!user.wallet || typeof user.wallet !== "object") user.wallet = {};
+  if (!user.wallet._meta || typeof user.wallet._meta !== "object") user.wallet._meta = {};
+  if (!user.wallet._meta.security || typeof user.wallet._meta.security !== "object") {
+    user.wallet._meta.security = {};
+  }
+  return user.wallet._meta.security;
+}
+
+function normalizeSecurityMeta(security) {
+  const meta = security && typeof security === "object" ? security : {};
+  const passkeys = Array.isArray(meta.passkeys)
+    ? meta.passkeys
+        .filter((item) => item && typeof item === "object" && item.id)
+        .map((item) => ({
+          id: String(item.id),
+          publicKey: String(item.publicKey || ""),
+          counter: Math.max(0, Number(item.counter) || 0),
+          deviceName: String(item.deviceName || "Passkey").slice(0, 60),
+          transports: Array.isArray(item.transports) ? item.transports.map(String).slice(0, 8) : [],
+          createdAt: String(item.createdAt || "")
+        }))
+    : [];
+  const limit = Number(meta.withdrawalLimitKes);
+  return {
+    email2fa: {
+      enabled: meta.email2fa?.enabled === true,
+      updatedAt: String(meta.email2fa?.updatedAt || "")
+    },
+    passkeys,
+    withdrawalLimitKes:
+      meta.withdrawalLimitKes === null || meta.withdrawalLimitKes === undefined || meta.withdrawalLimitKes === ""
+        ? null
+        : Number.isFinite(limit) && limit > 0
+          ? Math.floor(limit)
+          : null,
+    frozen: meta.frozen === true,
+    frozenAt: String(meta.frozenAt || "")
+  };
+}
+
+async function saveSecurityMeta(user, patch = {}) {
+  const security = { ...getSecurityMeta(user.wallet), ...patch };
+  ensureSecurityMeta(user);
+  user.wallet._meta.security = normalizeSecurityMeta(security);
+  return saveUser(user);
+}
+
+function hashOtp(code) {
+  return crypto.createHash("sha256").update(`${OTP_SECRET}:${code}`).digest("hex");
+}
+
+function issueSecurityOtp(email, purpose = "security") {
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+  securityOtps.set(normalizeEmail(email), {
+    hash: hashOtp(code),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    purpose
+  });
+  return code;
+}
+
+function consumeSecurityOtp(email, code, purpose = "security") {
+  const key = normalizeEmail(email);
+  const record = securityOtps.get(key);
+  if (!record) return false;
+  if (record.expiresAt < Date.now() || record.attempts >= OTP_MAX_ATTEMPTS) {
+    securityOtps.delete(key);
+    return false;
+  }
+  if (record.purpose !== purpose || !safeEqual(record.hash, hashOtp(String(code || "")))) {
+    record.attempts += 1;
+    return false;
+  }
+  securityOtps.delete(key);
+  return true;
+}
+
+function requestAuthEmail(req) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const claims = verifySessionToken(token);
+  return claims?.email ? normalizeEmail(claims.email) : "";
+}
+
+function pickRpId(hint) {
+  const candidate = String(hint || "").trim().toLowerCase();
+  return WEBAUTHN_RP_IDS.includes(candidate) ? candidate : WEBAUTHN_RP_IDS[0];
+}
+
+const b64urlToBuffer = (value) =>
+  Buffer.from(String(value || "").replace(/-/g, "+").replace(/_/g, "/"), "base64");
+const bufferToB64url = (value) => Buffer.from(value).toString("base64url");
+
+function dailyWithdrawalTotalKes(user) {
+  const today = eatDateKey(new Date());
+  return (user?.wallet?.transactions || [])
+    .filter((item) => {
+      if (item?.type !== "withdrawal") return false;
+      if (!["PROCESSING", "COMPLETED"].includes(String(item.status || "").toUpperCase())) return false;
+      return eatDateKey(item.date || item.createdAt) === today;
+    })
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+}
+
+function securityPayoutBlock(user, amount) {
+  const security = normalizeSecurityMeta(getSecurityMeta(user?.wallet));
+  if (security.frozen) {
+    return { status: 403, code: "WALLET_FROZEN", error: "This wallet is frozen. Unfreeze it in Security settings to send money." };
+  }
+  if (Number.isFinite(security.withdrawalLimitKes) && security.withdrawalLimitKes > 0) {
+    const projected = dailyWithdrawalTotalKes(user) + Number(amount || 0);
+    if (projected > security.withdrawalLimitKes) {
+      return {
+        status: 429,
+        code: "DAILY_LIMIT",
+        error: `Daily M-Pesa withdrawal limit of KES ${security.withdrawalLimitKes.toLocaleString("en-KE")} reached (KES ${dailyWithdrawalTotalKes(user).toLocaleString("en-KE")} already sent today).`
+      };
+    }
+  }
+  return null;
+}
+
+app.post("/api/security/2fa/toggle", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect PIN." });
+    }
+    const enabled = req.body?.enabled === true;
+    if (enabled && !isBrevoConfigured()) {
+      return res.status(503).json({ ok: false, error: "Email codes are not configured on the server yet, so 2-Step Verification cannot be enabled." });
+    }
+    const current = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    const saved = await saveSecurityMeta(user, {
+      email2fa: { enabled, updatedAt: new Date().toISOString() }
+    });
+    return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
+  } catch (err) {
+    console.error("POST /api/security/2fa/toggle failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not update two-step verification." });
+  }
+});
+
+app.post("/api/security/2fa/send-code", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const code = issueSecurityOtp(user.email, "security");
+    const mail = await sendSecurityCodeEmail({ email: user.email, name: user.fullName, code, purpose: "verification" });
+    if (!mail?.ok && !isBrevoConfigured()) {
+      return res.status(503).json({ ok: false, error: "Email is not configured on the server, so codes cannot be sent." });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("POST /api/security/2fa/send-code failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not send the verification code." });
+  }
+});
+
+app.post("/api/security/2fa/verify-code", async (req, res) => {
+  try {
+    const code = String(req.body?.code || "").trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ ok: false, error: "Enter the 6-digit code from your email." });
+    }
+    const twoFactorToken = String(req.body?.twoFactorToken || "").trim();
+
+    if (twoFactorToken) {
+      const claims = verifyToken(twoFactorToken);
+      if (!claims || claims.scope !== "2fa-login" || !claims.email || (claims.exp && Date.now() > claims.exp)) {
+        return res.status(401).json({ ok: false, error: "That sign-in challenge expired. Please log in again." });
+      }
+      const user = await getUserByEmail(normalizeEmail(claims.email));
+      if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+      if (!consumeSecurityOtp(user.email, code, "login")) {
+        return res.status(401).json({ ok: false, error: "That code is incorrect or has expired." });
+      }
+      user.wallet = defaultWallet(user.wallet, user.phone);
+      const timestamp = new Date().toISOString();
+      const userAgent = String(req.get("user-agent") || "Browser").replace(/[\r\n]/g, " ").slice(0, 120);
+      user.wallet.loginHistory = [{ id: `login_${crypto.randomUUID()}`, timestamp, device: userAgent }, ...(user.wallet.loginHistory || [])].slice(0, 10);
+      const saved = await saveUser(user);
+      const token = signToken({ id: saved.id, email: saved.email, sessionVersion: saved.wallet.sessionVersion });
+      if (saved.wallet.emailAlerts.loginAlerts) {
+        sendLoginAlertEmail({ email: saved.email, name: saved.fullName, timestamp }).catch(() => {});
+      }
+      return res.json({ ok: true, token, user: saved });
+    }
+
+    const email = requestAuthEmail(req);
+    if (!email) return res.status(401).json({ ok: false, error: "Authentication required. Please log in." });
+    const user = await getUserByEmail(email);
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    if (!consumeSecurityOtp(user.email, code, "security")) {
+      return res.status(401).json({ ok: false, error: "That code is incorrect or has expired." });
+    }
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    security.email2fa = { ...security.email2fa, lastVerifiedAt: new Date().toISOString() };
+    const saved = await saveSecurityMeta(user, { email2fa: security.email2fa });
+    return res.json({ ok: true, user: saved });
+  } catch (err) {
+    console.error("POST /api/security/2fa/verify-code failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not verify the code." });
+  }
+});
+
+app.post("/api/security/freeze", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect PIN." });
+    }
+    const frozen = req.body?.frozen === true;
+    const current = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    if (!frozen && current.frozen && current.email2fa.enabled) {
+      const code = String(req.body?.code || "").trim();
+      if (!code) {
+        const otp = issueSecurityOtp(user.email, "security");
+        sendSecurityCodeEmail({ email: user.email, name: user.fullName, code: otp, purpose: "verification" }).catch(() => {});
+        return res.status(401).json({
+          ok: false,
+          requiresTwoFactor: true,
+          error: "Two-step verification is on. We emailed you a 6-digit code — enter it to unfreeze."
+        });
+      }
+      if (!consumeSecurityOtp(user.email, code, "security")) {
+        return res.status(401).json({ ok: false, error: "That code is incorrect or has expired." });
+      }
+    }
+    const saved = await saveSecurityMeta(user, {
+      frozen,
+      frozenAt: frozen ? new Date().toISOString() : ""
+    });
+    return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
+  } catch (err) {
+    console.error("POST /api/security/freeze failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not update the freeze setting." });
+  }
+});
+
+app.post("/api/security/withdrawal-limit", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect PIN." });
+    }
+    const raw = req.body?.limitKes;
+    const limit =
+      raw === null || raw === undefined || raw === "" || raw === "unlimited" || Number(raw) === 0
+        ? null
+        : Math.floor(Number(raw));
+    if (limit !== null && (!Number.isFinite(limit) || limit < 10 || limit > 1_000_000)) {
+      return res.status(400).json({ ok: false, error: "Choose a limit of at least KES 10 or Unlimited." });
+    }
+    const saved = await saveSecurityMeta(user, { withdrawalLimitKes: limit });
+    return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
+  } catch (err) {
+    console.error("POST /api/security/withdrawal-limit failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not update the withdrawal limit." });
+  }
+});
+
+/* ---------- Passkeys (WebAuthn) ---------- */
+
+app.post("/api/security/passkey/register-options", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const rpId = pickRpId(req.body?.rpId);
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    const options = await generateRegistrationOptions({
+      rpName: WEBAUTHN_RP_NAME,
+      rpID: rpId,
+      userName: user.email,
+      userDisplayName: user.fullName || user.email,
+      attestationType: "none",
+      excludeCredentials: security.passkeys.map((item) => ({ id: item.id, transports: item.transports })),
+      authenticatorSelection: {
+        residentKey: "preferred",
+        userVerification: "preferred"
+      }
+    });
+    passkeyChallenges.set(`reg:${email}`, {
+      challenge: options.challenge,
+      rpId,
+      expiresAt: Date.now() + 5 * 60 * 1000
+    });
+    return res.json({ ok: true, options });
+  } catch (err) {
+    console.error("POST /api/security/passkey/register-options failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not start passkey registration." });
+  }
+});
+
+app.post("/api/security/passkey/register-verify", requireWalletAuth, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.walletAuth.email);
+    const user = await getUserByEmail(email);
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const challenge = passkeyChallenges.get(`reg:${email}`);
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      return res.status(400).json({ ok: false, error: "Passkey registration expired. Please try again." });
+    }
+    const verification = await verifyRegistrationResponse({
+      response: req.body?.credential,
+      expectedChallenge: challenge.challenge,
+      expectedOrigin: WEBAUTHN_ORIGINS,
+      expectedRPID: WEBAUTHN_RP_IDS
+    });
+    if (!verification.verified || !verification.registrationInfo) {
+      return res.status(400).json({ ok: false, error: "Passkey verification failed." });
+    }
+    const info = verification.registrationInfo;
+    const credential = info.credential || info;
+    if (!credential?.id || !credential?.publicKey) {
+      return res.status(400).json({ ok: false, error: "Passkey verification failed." });
+    }
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    const entry = {
+      id: String(credential.id),
+      publicKey: bufferToB64url(credential.publicKey),
+      counter: Math.max(0, Number(credential.counter) || 0),
+      deviceName: String(req.body?.deviceName || "Passkey").trim().slice(0, 60) || "Passkey",
+      transports: Array.isArray(credential.transports) ? credential.transports.map(String).slice(0, 8) : [],
+      createdAt: new Date().toISOString()
+    };
+    security.passkeys = [...security.passkeys.filter((item) => item.id !== entry.id), entry].slice(-10);
+    const saved = await saveSecurityMeta(user, { passkeys: security.passkeys });
+    passkeyChallenges.delete(`reg:${email}`);
+    return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
+  } catch (err) {
+    console.error("POST /api/security/passkey/register-verify failed:", err.message);
+    return res.status(400).json({ ok: false, error: err.message || "Passkey verification failed." });
+  }
+});
+
+async function resolveUserByIdentifier(identifier) {
+  const raw = String(identifier || "").trim();
+  if (!raw) return null;
+  return raw.includes("@") ? getUserByEmail(normalizeEmail(raw)) : getUserByIdentifier(raw);
+}
+
+app.post("/api/security/passkey/auth-options", async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+    const user = identifier ? await resolveUserByIdentifier(identifier) : null;
+    if (!user) return res.status(404).json({ ok: false, error: "No wallet found for that email or phone number." });
+    const email = normalizeEmail(user.email);
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    if (!security.passkeys.length) {
+      return res.status(404).json({ ok: false, error: "No passkeys registered on this account." });
+    }
+    const rpId = pickRpId(req.body?.rpId);
+    const options = await generateAuthenticationOptions({
+      rpID: rpId,
+      userVerification: "preferred",
+      allowCredentials: security.passkeys.map((item) => ({
+        id: item.id,
+        transports: item.transports
+      }))
+    });
+    passkeyChallenges.set(`auth:${email}`, {
+      challenge: options.challenge,
+      rpId,
+      expiresAt: Date.now() + 5 * 60 * 1000
+    });
+    return res.json({ ok: true, options, email: user.email });
+  } catch (err) {
+    console.error("POST /api/security/passkey/auth-options failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not start passkey sign-in." });
+  }
+});
+
+app.post("/api/security/passkey/auth-verify", async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+    const user = identifier ? await resolveUserByIdentifier(identifier) : null;
+    if (!user) return res.status(404).json({ ok: false, error: "No wallet found for that email or phone number." });
+    const email = normalizeEmail(user.email);
+    const challenge = passkeyChallenges.get(`auth:${email}`);
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      return res.status(400).json({ ok: false, error: "Passkey sign-in expired. Please try again." });
+    }
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    const credentialId = String(req.body?.credential?.id || "");
+    const stored = security.passkeys.find((item) => item.id === credentialId);
+    if (!stored) {
+      return res.status(400).json({ ok: false, error: "That passkey is not registered on this account." });
+    }
+    const verification = await verifyAuthenticationResponse({
+      response: req.body?.credential,
+      expectedChallenge: challenge.challenge,
+      expectedOrigin: WEBAUTHN_ORIGINS,
+      expectedRPID: WEBAUTHN_RP_IDS,
+      credential: {
+        id: stored.id,
+        publicKey: new Uint8Array(b64urlToBuffer(stored.publicKey)),
+        counter: stored.counter,
+        transports: stored.transports
+      }
+    });
+    if (!verification.verified) {
+      return res.status(401).json({ ok: false, error: "Passkey verification failed." });
+    }
+    const newCounter = Number(verification.authenticationInfo?.newCounter ?? stored.counter);
+    stored.counter = Math.max(stored.counter, Number.isFinite(newCounter) ? newCounter : stored.counter);
+    const saved = await saveSecurityMeta(user, { passkeys: security.passkeys });
+    passkeyChallenges.delete(`auth:${email}`);
+    user.wallet = defaultWallet(saved.wallet || user.wallet, user.phone);
+    const timestamp = new Date().toISOString();
+    const userAgent = String(req.get("user-agent") || "Browser").replace(/[\r\n]/g, " ").slice(0, 120);
+    user.wallet.loginHistory = [{ id: `login_${crypto.randomUUID()}`, timestamp, device: userAgent }, ...(user.wallet.loginHistory || [])].slice(0, 10);
+    const finalUser = await saveUser(user);
+    const token = signToken({ id: finalUser.id, email: finalUser.email, sessionVersion: finalUser.wallet.sessionVersion });
+    if (finalUser.wallet.emailAlerts.loginAlerts) {
+      sendLoginAlertEmail({ email: finalUser.email, name: finalUser.fullName, timestamp }).catch(() => {});
+    }
+    return res.json({ ok: true, token, user: finalUser });
+  } catch (err) {
+    console.error("POST /api/security/passkey/auth-verify failed:", err.message);
+    return res.status(400).json({ ok: false, error: err.message || "Passkey verification failed." });
+  }
+});
+
+app.post("/api/security/passkey/remove", requireWalletAuth, async (req, res) => {
+  try {
+    const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
+    if (!user) return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    const pinHash = String(req.body?.pinHash || "").trim();
+    if (!pinHash || !safeEqual(pinHash, user.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect PIN." });
+    }
+    const credentialId = String(req.body?.credentialId || "").trim();
+    const security = normalizeSecurityMeta(getSecurityMeta(user.wallet));
+    const remaining = security.passkeys.filter((item) => item.id !== credentialId);
+    if (remaining.length === security.passkeys.length) {
+      return res.status(404).json({ ok: false, error: "Passkey not found." });
+    }
+    const saved = await saveSecurityMeta(user, { passkeys: remaining });
+    return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
+  } catch (err) {
+    console.error("POST /api/security/passkey/remove failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not remove the passkey." });
   }
 });
 
@@ -1470,6 +1982,11 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
         };
         transaction = existing;
       } else {
+        const payoutBlock = securityPayoutBlock(user, amount);
+        if (payoutBlock) {
+          reservation = { ok: false, error: payoutBlock.code, block: payoutBlock };
+          return;
+        }
         feeQuote = await getWithdrawalFeeQuote(user, amount);
         transaction = {
           id: `tx_${crypto.randomUUID()}`,
@@ -1502,6 +2019,13 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
       }
     });
     if (!reservation?.ok) {
+      if (reservation?.block) {
+        return res.status(reservation.block.status).json({
+          ok: false,
+          code: reservation.block.code,
+          error: reservation.block.error
+        });
+      }
       if (reservation?.error === "insufficient_balance") {
         return res.status(409).json({
           ok: false,
@@ -1712,6 +2236,11 @@ app.post("/api/bills/pay", requireWalletAuth, withdrawLimiter, async (req, res) 
           user,
           transaction: existing
         };
+      }
+
+      const payoutBlock = securityPayoutBlock(user, amount);
+      if (payoutBlock) {
+        return { httpStatus: payoutBlock.status, ok: false, code: payoutBlock.code, error: payoutBlock.error };
       }
 
       const feeQuote = await getProwlpayTransferFee(amount);
@@ -2267,6 +2796,11 @@ app.post("/api/chamas/:id/payout", requireWalletAuth, async (req, res) => {
     }
     if (normalizeEmail(chama.owner_email) !== email) {
       return res.status(403).json({ ok: false, error: "Only the group admin can send the round payout." });
+    }
+    const owner = await getUserByEmail(email);
+    const payoutBlock = securityPayoutBlock(owner, Number(chama.pot_balance || chama.potBalance) || 0);
+    if (payoutBlock) {
+      return res.status(payoutBlock.status).json({ ok: false, code: payoutBlock.code, error: payoutBlock.error });
     }
     const result = await payoutChamaPot(chama, { auto: false });
     return res.json(result);

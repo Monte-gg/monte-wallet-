@@ -203,6 +203,27 @@ export async function sendPinResetEmail({ email, name = "there", code }) {
   });
 }
 
+export async function sendSecurityCodeEmail({ email, name = "there", code, purpose = "verification" }) {
+  const safeName = escapeHtml(name || "there");
+  const purposeLabel = purpose === "login" ? "sign-in" : "security verification";
+  const html = renderWalletEmail({
+    preheader: `Your Monte Wallet ${purposeLabel} code is ${code}`,
+    eyebrow: "SECURITY · 2-STEP VERIFICATION",
+    heading: `Your ${purposeLabel} code`,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hi ${safeName}, use the 6-digit code below to complete your ${purposeLabel} for Monte Wallet.</p>
+      <p style="margin:0;">This code expires in 10 minutes. If you didn't request it, secure your account and ignore this email.</p>
+    `,
+    code
+  });
+  return sendEmail({
+    to: email,
+    toName: name,
+    subject: `${code} is your Monte Wallet ${purposeLabel} code`,
+    html
+  });
+}
+
 export async function sendAccountDeletedEmail({ email, name = "there" }) {
   const safeName = escapeHtml(name || "there");
   const html = renderWalletEmail({

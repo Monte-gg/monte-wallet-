@@ -82,7 +82,12 @@
     profile: {
       eyebrow: "Profile",
       title: "Your profile",
-      subtitle: "Manage your personal details, transaction security and invites."
+      subtitle: "Manage your personal details, photo and invites."
+    },
+    security: {
+      eyebrow: "Security",
+      title: "Account security",
+      subtitle: "PIN, two-step verification, passkeys, limits and emergency freeze."
     },
     settings: {
       eyebrow: "Settings",
@@ -1161,6 +1166,7 @@
     if (dialog && !dialog.open) dialog.showModal();
     $("#wallet-unlock-form")?.reset();
     clearFormError("wallet-unlock-error");
+    updatePasskeyButtonVisibility();
     window.setTimeout(() => $("#wallet-unlock-pin")?.focus(), 0);
   }
 
@@ -1217,6 +1223,7 @@
 
     const renderView = {
       profile: renderSettings,
+      security: renderSecurity,
       settings: renderSettings,
       activity: renderActivity,
       bills: renderBills,
@@ -1802,6 +1809,10 @@
       showToast("Minimum KES 10", "Automated bill pay needs a whole KES amount of at least 10.", "error");
       return;
     }
+    if (isWalletFrozen()) {
+      showToast("Wallet frozen", "Unfreeze your wallet in Security settings to pay bills.", "error");
+      return;
+    }
 
     const response = await apiFetch("/api/bills/pay", {
       method: "POST",
@@ -1941,8 +1952,8 @@
       const dueDay = Math.min(Number(bill.dueDay), lastDay);
       if (today < dueDay) continue;
 
-      // Real ProwlPay B2C payout — only for M-Pesa phone bills on signed-in accounts.
-      if (!state.isGuest && bill.destinationType === "mpesa") {
+      // Real ProwlPay B2C payout — only for M-Pesa phone bills on signed-in, unfrozen accounts.
+      if (!state.isGuest && bill.destinationType === "mpesa" && !isWalletFrozen()) {
         if (!billCanAutoPayRemotely(bill)) continue;
         try {
           const response = await apiFetch("/api/bills/pay", {
@@ -2390,6 +2401,10 @@
       showToast("Pot too small", "The pot needs at least KES 10 before a payout can be sent.", "info");
       return;
     }
+    if (isWalletFrozen()) {
+      showToast("Wallet frozen", "Unfreeze your wallet in Security settings to send payouts.", "error");
+      return;
+    }
     if (!window.confirm(`Send KES ${pot.toFixed(2)} from the pot to the current turn member via M-Pesa?`)) return;
 
     const response = await apiFetch(`/api/chamas/${encodeURIComponent(chamaId)}/payout`, {
@@ -2773,6 +2788,567 @@
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const used = (state.user.wallet.transactions || []).some((tx) => tx.type === "withdrawal" && tx.payoutProvider === "prowlpay" && ["PROCESSING", "COMPLETED"].includes(String(tx.status || "").toUpperCase()) && new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(tx.date)) === today);
     updateLabels(used ? "Daily free B2C withdrawal: Used" : "1st B2C withdrawal today: Free (offline estimate)");
+  }
+
+  /* ---------- 11c. Security: score, 2FA, passkeys, limits & freeze ---------- */
+
+  function securityMeta() {
+    const meta = state.user?.wallet?._meta?.security;
+    return meta && typeof meta === "object" ? meta : {};
+  }
+
+  function isWalletFrozen() {
+    return securityMeta().frozen === true && !state.isGuest;
+  }
+
+  function passkeysList() {
+    const list = securityMeta().passkeys;
+    return Array.isArray(list) ? list : [];
+  }
+
+  function mpesaVerified() {
+    const wallet = state.user?.wallet || {};
+    return Boolean(wallet.mpesaVerifiedAt || (wallet.transactions || []).some((tx) => tx.type === "deposit" && String(tx.status || "").toUpperCase() === "COMPLETED"));
+  }
+
+  function securityProtections() {
+    if (state.isGuest) {
+      return [
+        { label: "4-Digit PIN", active: true },
+        { label: "2-Step Verification", active: false, available: true },
+        { label: "Passkey", active: false, available: true },
+        { label: "Verified M-Pesa", active: true }
+      ];
+    }
+    return [
+      { label: "4-Digit PIN", active: Boolean(state.user?.pinHash) },
+      { label: "2-Step Verification", active: securityMeta().email2fa?.enabled === true },
+      { label: "Passkey", active: passkeysList().length > 0 },
+      { label: "Verified M-Pesa", active: mpesaVerified() }
+    ];
+  }
+
+  function renderSecurityPanel() {
+    const protections = securityProtections();
+    const activeCount = protections.filter((item) => item.active).length;
+    const percent = Math.round((activeCount / protections.length) * 100);
+    $("#security-score-value").textContent = `${percent}%`;
+    $("#security-score-bar").style.width = `${percent}%`;
+    const ring = $("#security-score-card .security-score-ring");
+    if (ring) ring.style.setProperty("--score", `${percent}%`);
+    $("#security-protections").innerHTML = protections
+      .map(
+        (item) => `
+        <li class="${item.active ? "is-on" : ""}">
+          <span class="security-dot" aria-hidden="true"></span>
+          <span>${escapeHtml(item.label)}</span>
+          <em>${item.active ? "On" : item.available ? "Available" : "Off"}</em>
+        </li>`
+      )
+      .join("");
+
+    const twofa = securityMeta().email2fa || {};
+    const twofaEnabled = !state.isGuest && twofa.enabled === true;
+    const statusEl = $("#twofa-status");
+    statusEl.textContent = state.isGuest ? "Preview" : twofaEnabled ? "Enabled" : "Off";
+    statusEl.className = `status-pill ${twofaEnabled ? "good" : ""}`;
+    const toggleBtn = $("#twofa-toggle");
+    toggleBtn.textContent = state.isGuest ? "Enable 2-Step Verification" : twofaEnabled ? "Disable 2-Step Verification" : "Enable 2-Step Verification";
+    $("#twofa-send-test").hidden = state.isGuest || !twofaEnabled;
+    $("#twofa-test-row").hidden = state.isGuest || !twofaEnabled;
+
+    const listEl = $("#passkeys-list");
+    if (state.isGuest) {
+      listEl.innerHTML = `
+        <div class="passkey-item is-preview">
+          <span class="passkey-icon">${icon("fingerprint")}</span>
+          <div><strong>MacBook Touch ID</strong><small>Sample passkey · created 12 Mar 2025</small></div>
+          <span class="status-pill good">Active</span>
+        </div>`;
+    } else {
+      const passkeys = passkeysList();
+      listEl.innerHTML = passkeys.length
+        ? passkeys
+            .map(
+              (item) => `
+            <div class="passkey-item">
+              <span class="passkey-icon">${icon("fingerprint")}</span>
+              <div><strong>${escapeHtml(item.deviceName || "Passkey")}</strong><small>Added ${escapeHtml(formatShortDate(item.createdAt))}</small></div>
+              <button class="bill-action danger" type="button" data-passkey-remove="${escapeHtml(item.id)}" title="Remove passkey" aria-label="Remove passkey">${icon("trash")}</button>
+            </div>`
+            )
+            .join("")
+        : `<p class="form-hint">No passkeys yet. Add one to unlock with fingerprint, face or screen lock.</p>`;
+    }
+    const addBtn = $("#passkey-add");
+    addBtn.hidden = false;
+
+    const limit = securityMeta().withdrawalLimitKes;
+    const limitSelect = $("#withdrawal-limit-select");
+    const numericLimit = Number(limit);
+    const preset = [2000, 5000, 15000].includes(numericLimit) ? String(numericLimit) : limit === null || limit === undefined ? "unlimited" : "custom";
+    const customOption = preset === "custom" ? `<option value="${numericLimit}">KES ${numericLimit.toLocaleString("en-KE")} per day</option>` : "";
+    limitSelect.innerHTML = `${customOption}<option value="2000">KES 2,000 per day</option><option value="5000">KES 5,000 per day</option><option value="15000">KES 15,000 per day</option><option value="unlimited">Unlimited</option>`;
+    limitSelect.value = preset === "custom" ? String(numericLimit) : preset;
+    $("#withdrawal-limit-current").textContent = state.isGuest
+      ? "Current limit: KES 5,000 per day (preview)"
+      : `Current limit: ${Number.isFinite(Number(limit)) && Number(limit) > 0 ? `KES ${Number(limit).toLocaleString("en-KE")} per day` : "Unlimited"}`;
+    limitSelect.disabled = state.isGuest;
+
+    const frozen = !state.isGuest && securityMeta().frozen === true;
+    const freezeStatus = $("#freeze-status");
+    freezeStatus.textContent = state.isGuest ? "Preview" : frozen ? "Frozen" : "Active";
+    freezeStatus.className = `status-pill ${state.isGuest ? "muted" : frozen ? "bad" : "good"}`;
+    const freezeBtn = $("#freeze-toggle");
+    freezeBtn.textContent = state.isGuest ? "Freeze wallet" : frozen ? "Unfreeze wallet" : "Freeze wallet";
+    freezeBtn.className = `btn btn-small ${frozen ? "btn-dark" : "btn-danger-soft"}`;
+    $("#freeze-card").classList.toggle("is-frozen", frozen);
+  }
+
+  function renderSecurity() {
+    try { renderSettings(); } catch (error) { console.error("Settings render failed:", error); }
+    renderSecurityPanel();
+    updatePasskeyButtonVisibility();
+  }
+
+  /* ----- Security PIN confirmation dialog ----- */
+
+  let securityPinContext = null;
+
+  function openSecurityPinDialog({ subtitle = "Enter your 4-digit PIN to continue.", needCode = false, onConfirm }) {
+    return new Promise((resolve) => {
+      securityPinContext = { resolve, onConfirm, needCode };
+      $("#security-pin-subtitle").textContent = subtitle;
+      $("#security-pin-form").reset();
+      clearFormError("security-pin-error");
+      $("#security-code-row").hidden = !needCode;
+      const dialog = $("#security-pin-dialog");
+      if (dialog && !dialog.open) dialog.showModal();
+      window.setTimeout(() => $("#security-pin-input")?.focus(), 0);
+    });
+  }
+
+  async function handleSecurityPinSubmit(event) {
+    event.preventDefault();
+    const ctx = securityPinContext;
+    if (!ctx) return;
+    clearFormError("security-pin-error");
+    const pin = $("#security-pin-input").value.trim();
+    if (!isPin(pin)) {
+      setFormError("security-pin-error", "Enter your 4-digit PIN.");
+      return;
+    }
+    const code = ctx.needCode ? String($("#security-code-input").value || "").trim() : "";
+    if (ctx.needCode && !/^\d{6}$/.test(code)) {
+      setFormError("security-pin-error", "Enter the 6-digit code from your email.");
+      return;
+    }
+    const submit = $("#security-pin-submit");
+    submit.disabled = true;
+    try {
+      const pinHash = await hashPin(pin);
+      const result = await ctx.onConfirm(pinHash, code);
+      if (result === "need-code") {
+        ctx.needCode = true;
+        $("#security-code-row").hidden = false;
+        $("#security-pin-error").hidden = false;
+        $("#security-pin-error").textContent = "Two-step verification is on — enter the 6-digit code we emailed you.";
+        return;
+      }
+      if (!result || result.ok !== true) {
+        setFormError("security-pin-error", result?.error || result?.data?.error || "Could not confirm.");
+        return;
+      }
+      securityPinContext = null;
+      $("#security-pin-dialog").close();
+      ctx.resolve(result.data);
+    } catch (error) {
+      console.error(error);
+      setFormError("security-pin-error", "Something went wrong. Please try again.");
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  function adoptSecurityUser(user, security) {
+    if (user) {
+      state.user = user;
+      const users = loadUsers();
+      users[state.user.email.trim().toLowerCase()] = state.user;
+      writeUsers(users);
+    }
+    if (security) {
+      ensureLocalSecurityMeta(security);
+    }
+    renderSecurityPanel();
+  }
+
+  function ensureLocalSecurityMeta(security) {
+    if (!state.user?.wallet) return;
+    state.user.wallet._meta = state.user.wallet._meta || {};
+    state.user.wallet._meta.security = security;
+  }
+
+  async function toggleTwoFactor() {
+    if (guardGuestAction("enable two-step verification")) return;
+    const enabled = securityMeta().email2fa?.enabled !== true;
+    const data = await openSecurityPinDialog({
+      subtitle: enabled
+        ? "Enter your PIN to turn on email 2-step verification."
+        : "Enter your PIN to turn off email 2-step verification.",
+      onConfirm: async (pinHash) => {
+        const res = await apiFetch("/api/security/2fa/toggle", { method: "POST", body: { enabled, pinHash }, timeoutMs: 15_000 });
+        if (res.data?.requiresTwoFactor) return "need-code";
+        return res.ok && res.data?.ok ? { ok: true, data: res.data } : { ok: false, error: res.data?.error || "Could not update two-step verification." };
+      }
+    });
+    if (data == null) return;
+    adoptSecurityUser(data.user, data.security);
+    showToast(enabled ? "2-Step Verification on" : "2-Step Verification off", enabled ? "New sign-ins will need an emailed code." : "Sign-ins no longer require an emailed code.", "success");
+  }
+
+  async function sendTwoFactorTestCode() {
+    if (guardGuestAction("use two-step verification")) return;
+    const result = await apiFetch("/api/security/2fa/send-code", { method: "POST", body: {}, timeoutMs: 15_000 });
+    if (result.ok && result.data?.ok) {
+      showToast("Test code sent", "Check your email for the 6-digit code.", "success");
+    } else {
+      showToast("Could not send code", result.data?.error || "Please try again.", "error");
+    }
+  }
+
+  async function verifyTwoFactorTestCode() {
+    if (guardGuestAction("use two-step verification")) return;
+    const code = $("#twofa-test-code").value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setFormError("twofa-error", "Enter the 6-digit code from your email.");
+      return;
+    }
+    clearFormError("twofa-error");
+    const result = await apiFetch("/api/security/2fa/verify-code", { method: "POST", body: { code }, timeoutMs: 15_000 });
+    if (result.ok && result.data?.ok) {
+      $("#twofa-test-code").value = "";
+      showToast("Code verified", "Your email code works — you're all set.", "success");
+    } else {
+      setFormError("twofa-error", result.data?.error || "That code is incorrect or has expired.");
+    }
+  }
+
+  /* ----- Passkeys (WebAuthn) ----- */
+
+  function base64urlToArrayBuffer(value) {
+    const base64 = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function arrayBufferToBase64url(buffer) {
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodeWebAuthnOptions(options) {
+    const decoded = { ...options };
+    if (decoded.challenge) decoded.challenge = base64urlToArrayBuffer(decoded.challenge);
+    if (decoded.user?.id) decoded.user = { ...decoded.user, id: base64urlToArrayBuffer(decoded.user.id) };
+    for (const key of ["excludeCredentials", "allowCredentials"]) {
+      if (Array.isArray(decoded[key])) {
+        decoded[key] = decoded[key].map((item) => ({ ...item, id: base64urlToArrayBuffer(item.id) }));
+      }
+    }
+    return decoded;
+  }
+
+  function serializeWebAuthnCredential(credential) {
+    const response = credential.response || {};
+    const serialized = {
+      id: credential.id,
+      rawId: arrayBufferToBase64url(credential.rawId || credential.id),
+      type: credential.type || "public-key",
+      response: { clientDataJSON: arrayBufferToBase64url(response.clientDataJSON) },
+      clientExtensionResults: credential.getClientExtensionResults?.() || {}
+    };
+    if (response.attestationObject) serialized.response.attestationObject = arrayBufferToBase64url(response.attestationObject);
+    if (response.authenticatorData) serialized.response.authenticatorData = arrayBufferToBase64url(response.authenticatorData);
+    if (response.signature) serialized.response.signature = arrayBufferToBase64url(response.signature);
+    if (response.userHandle) serialized.response.userHandle = arrayBufferToBase64url(response.userHandle);
+    return serialized;
+  }
+
+  function webAuthnSupported() {
+    return Boolean(window.PublicKeyCredential && navigator.credentials);
+  }
+
+  function updatePasskeyButtonVisibility() {
+    const supported = webAuthnSupported();
+    const loginBtn = $("#passkey-login-btn");
+    const loginRow = $("#auth-passkey-row");
+    if (loginRow) loginRow.hidden = !supported;
+    const unlockBtn = $("#wallet-unlock-passkey");
+    if (unlockBtn) unlockBtn.hidden = !supported || state.isGuest;
+  }
+
+  async function registerPasskey() {
+    clearFormError("passkeys-error");
+    if (guardGuestAction("add a passkey")) return;
+    if (!webAuthnSupported()) {
+      setFormError("passkeys-error", "This browser does not support passkeys. Try Chrome, Edge or Safari.");
+      return;
+    }
+    const btn = $("#passkey-add");
+    btn.disabled = true;
+    btn.textContent = "Waiting for your device…";
+    try {
+      const optionsRes = await apiFetch("/api/security/passkey/register-options", {
+        method: "POST",
+        body: { rpId: window.location.hostname },
+        timeoutMs: 15_000
+      });
+      if (!optionsRes.ok || !optionsRes.data?.options) {
+        setFormError("passkeys-error", optionsRes.data?.error || "Could not start passkey setup.");
+        return;
+      }
+      const publicKey = decodeWebAuthnOptions(optionsRes.data.options);
+      const credential = await navigator.credentials.create({ publicKey });
+      if (!credential) throw new Error("Passkey was cancelled.");
+      const deviceName = (window.prompt("Name this passkey", "My passkey") || "My passkey").slice(0, 60);
+      const verifyRes = await apiFetch("/api/security/passkey/register-verify", {
+        method: "POST",
+        body: { credential: serializeWebAuthnCredential(credential), deviceName, rpId: window.location.hostname },
+        timeoutMs: 15_000
+      });
+      if (!verifyRes.ok || !verifyRes.data?.ok) {
+        setFormError("passkeys-error", verifyRes.data?.error || "Passkey verification failed.");
+        return;
+      }
+      adoptSecurityUser(verifyRes.data.user, verifyRes.data.security);
+      showToast("Passkey added", `${deviceName} can now unlock your wallet.`, "success");
+    } catch (error) {
+      if (error?.name === "NotAllowedError") {
+        setFormError("passkeys-error", "Passkey setup was cancelled.");
+      } else {
+        console.error(error);
+        setFormError("passkeys-error", error?.message && !error?.name ? error.message : "Could not add the passkey. Please try again.");
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "+ Add Passkey";
+    }
+  }
+
+  async function removePasskey(credentialId) {
+    if (guardGuestAction("manage passkeys")) return;
+    if (!window.confirm("Remove this passkey? You will need your PIN to sign in instead.")) return;
+    const data = await openSecurityPinDialog({
+      subtitle: "Enter your PIN to remove this passkey.",
+      onConfirm: async (pinHash) => {
+        const res = await apiFetch("/api/security/passkey/remove", { method: "POST", body: { credentialId, pinHash }, timeoutMs: 15_000 });
+        return res.ok && res.data?.ok ? { ok: true, data: res.data } : { ok: false, error: res.data?.error || "Could not remove the passkey." };
+      }
+    });
+    if (data == null) return;
+    adoptSecurityUser(data.user, data.security);
+    showToast("Passkey removed", "That device can no longer unlock your wallet.", "success");
+  }
+
+  async function signInWithPasskey(identifier) {
+    const optionsRes = await apiFetch("/api/security/passkey/auth-options", {
+      method: "POST",
+      body: { identifier, rpId: window.location.hostname },
+      timeoutMs: 15_000
+    });
+    if (!optionsRes.ok || !optionsRes.data?.options) {
+      return { error: optionsRes.data?.error || "Passkey sign-in is not available for this account." };
+    }
+    const publicKey = decodeWebAuthnOptions(optionsRes.data.options);
+    const credential = await navigator.credentials.get({ publicKey });
+    if (!credential) return { error: "Passkey sign-in was cancelled." };
+    const verifyRes = await apiFetch("/api/security/passkey/auth-verify", {
+      method: "POST",
+      body: { identifier, credential: serializeWebAuthnCredential(credential), rpId: window.location.hostname },
+      timeoutMs: 20_000
+    });
+    if (!verifyRes.ok || !verifyRes.data?.ok || !verifyRes.data?.user) {
+      return { error: verifyRes.data?.error || "Passkey verification failed." };
+    }
+    return { user: verifyRes.data.user, token: verifyRes.data.token };
+  }
+
+  async function handlePasskeyLogin() {
+    clearFormError("auth-error");
+    const identifier = $("#auth-email").value.trim();
+    if (!identifier) {
+      setFormError("auth-error", "Enter your email or phone number first, then try your passkey.");
+      return;
+    }
+    const submit = $("#passkey-login-btn");
+    submit.disabled = true;
+    submit.textContent = "Waiting for your device…";
+    try {
+      const result = await signInWithPasskey(identifier);
+      if (result.error) {
+        setFormError("auth-error", result.error);
+        return;
+      }
+      adoptRemoteUser(result.user, result.token);
+      showToast("Welcome back", `Good to see you, ${firstName(result.user.fullName)}.`, "success");
+    } catch (error) {
+      if (error?.name === "NotAllowedError") {
+        setFormError("auth-error", "Passkey sign-in was cancelled.");
+      } else {
+        console.error(error);
+        setFormError("auth-error", "Passkey sign-in failed. Try your PIN instead.");
+      }
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Sign in with a passkey";
+      updatePasskeyButtonVisibility();
+    }
+  }
+
+  async function handleWalletPasskeyUnlock() {
+    if (!state.user || state.isGuest) return;
+    const btn = $("#wallet-unlock-passkey");
+    btn.disabled = true;
+    try {
+      const result = await signInWithPasskey(state.user.email);
+      if (result.error) {
+        setFormError("wallet-unlock-error", result.error);
+        return;
+      }
+      if (result.token) saveAuthToken(result.token);
+      state.isWalletLocked = false;
+      state.lastActivityAt = Date.now();
+      $("#wallet-lock-dialog").close();
+      $("#wallet-unlock-form").reset();
+      resetWalletInactivityTimer();
+      showToast("Wallet unlocked", "Passkey verified.", "success");
+    } catch (error) {
+      if (error?.name !== "NotAllowedError") {
+        console.error(error);
+        setFormError("wallet-unlock-error", "Passkey unlock failed. Use your PIN instead.");
+      }
+    } finally {
+      btn.disabled = false;
+      updatePasskeyButtonVisibility();
+    }
+  }
+
+  /* ----- Withdrawal limit & freeze ----- */
+
+  async function saveWithdrawalLimit(limitValue) {
+    if (guardGuestAction("change your withdrawal limit")) return;
+    const data = await openSecurityPinDialog({
+      subtitle: "Enter your PIN to change the daily withdrawal limit.",
+      onConfirm: async (pinHash) => {
+        const res = await apiFetch("/api/security/withdrawal-limit", {
+          method: "POST",
+          body: { limitKes: limitValue === "unlimited" ? null : Number(limitValue), pinHash },
+          timeoutMs: 15_000
+        });
+        return res.ok && res.data?.ok ? { ok: true, data: res.data } : { ok: false, error: res.data?.error || "Could not update the limit." };
+      }
+    });
+    if (data == null) {
+      renderSecurityPanel();
+      return;
+    }
+    adoptSecurityUser(data.user, data.security);
+    showToast("Withdrawal limit saved", data.security?.withdrawalLimitKes ? `Daily cap set to KES ${Number(data.security.withdrawalLimitKes).toLocaleString("en-KE")}.` : "Daily withdrawal limit removed.", "success");
+  }
+
+  async function toggleWalletFreeze() {
+    if (guardGuestAction("freeze your wallet")) return;
+    const frozen = securityMeta().frozen === true;
+    const data = await openSecurityPinDialog({
+      subtitle: frozen
+        ? "Enter your PIN to unfreeze your wallet."
+        : "Enter your PIN to freeze all outgoing payments.",
+      onConfirm: async (pinHash, code) => {
+        const res = await apiFetch("/api/security/freeze", {
+          method: "POST",
+          body: { frozen: !frozen, pinHash, code: code || undefined },
+          timeoutMs: 15_000
+        });
+        if (res.data?.requiresTwoFactor) return "need-code";
+        return res.ok && res.data?.ok ? { ok: true, data: res.data } : { ok: false, error: res.data?.error || "Could not update the freeze setting." };
+      }
+    });
+    if (data == null) {
+      renderSecurityPanel();
+      return;
+    }
+    adoptSecurityUser(data.user, data.security);
+    if (!frozen) {
+      showToast("Wallet frozen", "Outgoing M-Pesa payments are blocked until you unfreeze.", "success");
+    } else {
+      showToast("Wallet unfrozen", "Outgoing payments are enabled again.", "success");
+    }
+  }
+
+  /* ----- Two-factor login challenge ----- */
+
+  let pendingTwoFactor = null;
+
+  function openTwoFactorDialog() {
+    const dialog = $("#twofa-dialog");
+    $("#twofa-form")?.reset();
+    clearFormError("twofa-login-error");
+    if (dialog && !dialog.open) dialog.showModal();
+    window.setTimeout(() => $("#twofa-code")?.focus(), 0);
+  }
+
+  async function handleTwoFactorSubmit(event) {
+    event.preventDefault();
+    clearFormError("twofa-login-error");
+    if (!pendingTwoFactor?.twoFactorToken) return;
+    const code = $("#twofa-code").value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setFormError("twofa-login-error", "Enter the 6-digit code from your email.");
+      return;
+    }
+    const submit = $("#twofa-submit");
+    submit.disabled = true;
+    try {
+      const result = await apiFetch("/api/security/2fa/verify-code", {
+        method: "POST",
+        body: { twoFactorToken: pendingTwoFactor.twoFactorToken, code },
+        timeoutMs: 15_000
+      });
+      if (!result.ok || !result.data?.ok || !result.data?.user) {
+        setFormError("twofa-login-error", result.data?.error || "That code is incorrect or has expired.");
+        return;
+      }
+      const user = result.data.user;
+      pendingTwoFactor = null;
+      adoptRemoteUser(user, result.data.token);
+      showToast("Welcome back", `Good to see you, ${firstName(user.fullName)}.`, "success");
+    } catch (error) {
+      console.error(error);
+      setFormError("twofa-login-error", "Could not verify the code. Try again.");
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  async function resendTwoFactorCode() {
+    if (!pendingTwoFactor?.identifier || !pendingTwoFactor?.pinHash) return;
+    const loginRes = await apiFetch("/api/wallet/login", {
+      method: "POST",
+      body: { identifier: pendingTwoFactor.identifier, pinHash: pendingTwoFactor.pinHash },
+      timeoutMs: 12_000
+    });
+    if (loginRes.ok && loginRes.data?.requiresTwoFactor && loginRes.data?.twoFactorToken) {
+      pendingTwoFactor.twoFactorToken = loginRes.data.twoFactorToken;
+      showToast("New code sent", "Check your email for the latest 6-digit code.", "success");
+    } else {
+      setFormError("twofa-login-error", loginRes.data?.error || "Could not resend the code.");
+    }
   }
 
   function methodLogoSvg(type) {
@@ -3497,7 +4073,26 @@
       window.open(`https://wa.me/?text=${encodeURIComponent(`Join me on Monte Wallet: ${$("#referral-link").value}`)}`, "_blank", "noopener,noreferrer");
     });
     $("#wallet-unlock-form")?.addEventListener("submit", handleWalletUnlock);
+    $("#wallet-unlock-passkey")?.addEventListener("click", handleWalletPasskeyUnlock);
     $("#logout-all-devices")?.addEventListener("click", logoutAllDevices);
+
+    $("#twofa-toggle")?.addEventListener("click", toggleTwoFactor);
+    $("#twofa-send-test")?.addEventListener("click", sendTwoFactorTestCode);
+    $("#twofa-test-verify")?.addEventListener("click", verifyTwoFactorTestCode);
+    $("#twofa-form")?.addEventListener("submit", handleTwoFactorSubmit);
+    $("#twofa-resend")?.addEventListener("click", resendTwoFactorCode);
+    $("#passkey-add")?.addEventListener("click", registerPasskey);
+    $("#withdrawal-limit-select")?.addEventListener("change", (event) => saveWithdrawalLimit(event.target.value));
+    $("#freeze-toggle")?.addEventListener("click", toggleWalletFreeze);
+    $("#security-pin-form")?.addEventListener("submit", handleSecurityPinSubmit);
+    $("#passkey-login-btn")?.addEventListener("click", handlePasskeyLogin);
+    $("#security-pin-dialog")?.addEventListener("close", () => {
+      if (securityPinContext) {
+        const ctx = securityPinContext;
+        securityPinContext = null;
+        ctx.resolve(null);
+      }
+    });
 
     $("#deposit-amount")?.addEventListener("input", updateMpesaFeeBreakdown);
     $("#payment-link-amount")?.addEventListener("input", updatePaymentLinkFeePreview);
@@ -3757,6 +4352,9 @@
       return;
     }
 
+    const passkeyRemove = event.target.closest("[data-passkey-remove]");
+    if (passkeyRemove) { removePasskey(passkeyRemove.dataset.passkeyRemove); return; }
+
     const guestCta = event.target.closest("[data-guest-cta]");
     if (guestCta) { guardGuestAction("create Chama groups"); return; }
 
@@ -3886,6 +4484,7 @@
     clearFormError("verify-signup-error");
     $("#auth-submit").disabled = false;
     openDialog("auth-dialog");
+    updatePasskeyButtonVisibility();
   }
 
   function setAuthMode(mode) {
@@ -4133,18 +4732,18 @@
           body: { identifier: rawIdentifier, email: rawIdentifier.includes("@") ? email : "", pinHash },
           timeoutMs: 8_000
         });
+        if (remoteLogin.data?.requiresTwoFactor && remoteLogin.data?.twoFactorToken) {
+          pendingTwoFactor = {
+            twoFactorToken: remoteLogin.data.twoFactorToken,
+            identifier: rawIdentifier,
+            pinHash
+          };
+          openTwoFactorDialog();
+          return;
+        }
         if (remoteLogin.ok && remoteLogin.data?.user) {
-          const remoteUser = remoteLogin.data.user;
-          if (remoteLogin.data.token) saveAuthToken(remoteLogin.data.token);
-          const remoteKey = remoteUser.email.toLowerCase();
-          users[remoteKey] = remoteUser;
-          writeUsers(users);
-          state.isGuest = false;
-          state.user = remoteUser;
-          saveSession(remoteKey);
-          $("#auth-dialog").close();
-          showApp();
-          showToast("Welcome back", `Good to see you, ${firstName(remoteUser.fullName)}.`, "success");
+          adoptRemoteUser(remoteLogin.data.user, remoteLogin.data.token);
+          showToast("Welcome back", `Good to see you, ${firstName(remoteLogin.data.user.fullName)}.`, "success");
           return;
         }
         if (remoteLogin.status === 401 || remoteLogin.status === 403) {
@@ -4224,6 +4823,20 @@
         transactions: []
       }
     };
+  }
+
+  function adoptRemoteUser(remoteUser, token) {
+    if (token) saveAuthToken(token);
+    const users = loadUsers();
+    const remoteKey = remoteUser.email.toLowerCase();
+    users[remoteKey] = remoteUser;
+    writeUsers(users);
+    state.isGuest = false;
+    state.user = remoteUser;
+    saveSession(remoteKey);
+    $("#auth-dialog")?.close();
+    $("#twofa-dialog")?.close();
+    showApp();
   }
 
   function logout() {
@@ -4847,6 +5460,11 @@
     }
     if (total > state.user.wallet.balance) {
       setFormError("withdraw-error", "The amount plus the ProwlPay fee exceeds your available balance.");
+      return;
+    }
+
+    if (isWalletFrozen()) {
+      setFormError("withdraw-error", "This wallet is frozen. Unfreeze it in Security settings to withdraw.");
       return;
     }
 
@@ -5816,6 +6434,10 @@
   }
 
   function toggleVirtualCardReveal() {
+    if (isWalletFrozen()) {
+      showToast("Wallet frozen", "Unfreeze your wallet in Security settings to reveal card details.", "error");
+      return;
+    }
     if (state.virtualCardRevealed) {
       state.virtualCardRevealed = false;
       renderVirtualCard();
@@ -5865,6 +6487,10 @@
   }
 
   async function copyVirtualCardDetail(kind) {
+    if (isWalletFrozen()) {
+      showToast("Wallet frozen", "Unfreeze your wallet in Security settings to reveal card details.", "error");
+      return;
+    }
     if (!state.virtualCardRevealed) {
       state.pendingVirtualCardCopy = kind;
       if (state.isGuest || !state.user?.pinHash) {

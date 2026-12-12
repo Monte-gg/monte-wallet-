@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=301a70e" />
+  <link rel="stylesheet" href="./style.css?v=cd5f840" />
 </head>
 <body>
 
@@ -57,6 +57,7 @@
     <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
     <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></symbol>
     <symbol id="icon-whatsapp" viewBox="0 0 24 24"><path d="M12 2.2a9.8 9.8 0 0 0-8.5 14.9L2 22l5-1.4A9.8 9.8 0 1 0 12 2.2Z"/><path d="M8.6 7.6c.2-.5.5-.5.8-.5h.6c.2 0 .4.1.5.4l.7 1.6c.1.2.1.4-.1.6l-.8.9c-.1.1-.1.3 0 .4.6 1 1.5 1.9 2.6 2.5.2.1.3.1.4 0l.9-.8c.2-.2.4-.2.6-.1l1.6.7c.2.1.3.3.3.5v1.2c0 .3-.3.6-.7.5-3.6-1-6.4-3.9-7.4-7.5-.1-.4.1-.7.4-.8Z"/></symbol>
+    <symbol id="icon-fingerprint" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9c0 2 .6 3.9 1.7 5.5M12 3a9 9 0 0 1 9 9c0 1.2-.2 2.4-.6 3.5M12 3v3M5.7 7.7A9 9 0 0 1 12 4.5M18.3 7.7A9 9 0 0 0 12 4.5M4 13a8 8 0 0 1 2-5.3M20 13a8 8 0 0 0-2-5.3M12 12a4 4 0 0 0-4 4v3a4 4 0 0 0 8 0v-3a4 4 0 0 0-4-4Z"/><path d="M9.5 14.5a2.5 2.5 0 0 1 2.5-2.5M14.5 14.5a2.5 2.5 0 0 0-2.5-2.5"/></symbol>
   </svg>
 
   <!-- =========================================================
@@ -357,6 +358,10 @@
         <button class="nav-item" type="button" data-view="profile">
           <svg class="icon"><use href="#icon-user"></use></svg>
           <span>Profile</span>
+        </button>
+        <button class="nav-item" type="button" data-view="security">
+          <svg class="icon"><use href="#icon-shield"></use></svg>
+          <span>Security</span>
         </button>
         <button class="nav-item" type="button" data-view="settings">
           <svg class="icon"><use href="#icon-settings"></use></svg>
@@ -760,6 +765,122 @@
                   <button class="btn btn-dark" type="submit">Save profile</button>
                 </form>
               </section>
+              <section class="panel settings-card referral-card" id="referral-card">
+                <div class="panel-heading compact"><div><span class="panel-kicker">Invite your people</span><h2>Referral &amp; invites</h2></div><span class="settings-icon"><svg class="icon"><use href="#icon-user"></use></svg></span></div>
+                <p class="form-hint">Share your personal invite link with friends.</p>
+                <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
+                <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
+              </section>
+            </div>
+
+            <div class="settings-footer">
+              <p><svg class="icon"><use href="#icon-shield"></use></svg> <span id="backend-status-text">Backend: connecting to monte-wallet-api.onrender.com...</span></p>
+              <div class="settings-footer-actions">
+                <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="open-delete-account-btn">
+                  <svg class="icon"><use href="#icon-trash"></use></svg> Delete account permanently
+                </button>
+                <button class="btn btn-outline btn-small" type="button" data-logout>
+                  <svg class="icon"><use href="#icon-logout"></use></svg> Log out
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECURITY -->
+          <section class="view" id="view-security" hidden>
+            <div class="security-grid">
+              <section class="panel settings-card security-score-card" id="security-score-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Account security</span>
+                    <h2>Security score</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-shield"></use></svg></span>
+                </div>
+                <div class="security-score-body">
+                  <div class="security-score-ring">
+                    <strong id="security-score-value">0%</strong>
+                    <span>protected</span>
+                  </div>
+                  <div class="security-score-details">
+                    <div class="security-score-bar"><span id="security-score-bar" style="width:0%"></span></div>
+                    <ul class="security-protections" id="security-protections"></ul>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel settings-card" id="twofa-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Email verification</span>
+                    <h2>2-Step Verification</h2>
+                  </div>
+                  <span class="status-pill" id="twofa-status">Off</span>
+                </div>
+                <p class="form-hint">When enabled, new sign-ins require a 6-digit code emailed to you via Brevo.</p>
+                <div class="security-card-actions">
+                  <button class="btn btn-dark btn-small" type="button" id="twofa-toggle">Enable 2-Step Verification</button>
+                  <button class="btn btn-soft btn-small" type="button" id="twofa-send-test" hidden>Send test code</button>
+                </div>
+                <div class="twofa-test-row" id="twofa-test-row" hidden>
+                  <input type="text" id="twofa-test-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" />
+                  <button class="btn btn-soft btn-small" type="button" id="twofa-test-verify">Verify</button>
+                </div>
+                <p class="form-error" id="twofa-error" role="alert" hidden></p>
+              </section>
+
+              <section class="panel settings-card" id="passkeys-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Fingerprint · Face ID · Hello</span>
+                    <h2>Passkeys</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-fingerprint"></use></svg></span>
+                </div>
+                <p class="form-hint">Sign in or unlock with your device's fingerprint, face, or screen lock instead of your PIN.</p>
+                <div class="passkeys-list" id="passkeys-list"></div>
+                <div class="security-card-actions">
+                  <button class="btn btn-dark btn-small" type="button" id="passkey-add">+ Add Passkey</button>
+                </div>
+                <p class="form-error" id="passkeys-error" role="alert" hidden></p>
+              </section>
+
+              <section class="panel settings-card" id="withdrawal-limit-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Daily cap</span>
+                    <h2>Withdrawal limit</h2>
+                  </div>
+                  <span class="settings-icon"><svg class="icon"><use href="#icon-shield"></use></svg></span>
+                </div>
+                <label class="field">
+                  <span>Daily M-Pesa withdrawal limit</span>
+                  <select id="withdrawal-limit-select">
+                    <option value="2000">KES 2,000 per day</option>
+                    <option value="5000">KES 5,000 per day</option>
+                    <option value="15000">KES 15,000 per day</option>
+                    <option value="unlimited">Unlimited</option>
+                  </select>
+                  <small>Enforced on the server before any ProwlPay B2C payout executes.</small>
+                </label>
+                <p class="form-hint" id="withdrawal-limit-current">Current limit: checking…</p>
+              </section>
+
+              <section class="panel settings-card freeze-card" id="freeze-card">
+                <div class="panel-heading compact">
+                  <div>
+                    <span class="panel-kicker">Emergency</span>
+                    <h2>Emergency freeze</h2>
+                  </div>
+                  <span class="status-pill" id="freeze-status">Active</span>
+                </div>
+                <p class="form-hint">Freeze blocks all outgoing M-Pesa withdrawals, bill auto-pay, Chama payouts and card reveals until you unfreeze with your PIN<span id="freeze-2fa-note"> + email code</span>.</p>
+                <div class="security-card-actions">
+                  <button class="btn btn-danger-soft btn-small" type="button" id="freeze-toggle">Freeze wallet</button>
+                </div>
+                <p class="form-error" id="freeze-error" role="alert" hidden></p>
+              </section>
+
               <section class="panel settings-card" id="security-card">
                 <div class="panel-heading compact">
                   <div>
@@ -791,29 +912,12 @@
                   </div>
                 </form>
               </section>
-              <section class="panel settings-card referral-card" id="referral-card">
-                <div class="panel-heading compact"><div><span class="panel-kicker">Invite your people</span><h2>Referral &amp; invites</h2></div><span class="settings-icon"><svg class="icon"><use href="#icon-user"></use></svg></span></div>
-                <p class="form-hint">Share your personal invite link with friends.</p>
-                <div class="referral-link-row"><input type="text" id="referral-link" readonly aria-label="Your referral link" /><button class="btn btn-soft btn-small" type="button" id="referral-copy">Copy</button><button class="btn btn-soft btn-small" type="button" id="referral-share">WhatsApp</button></div>
-                <p class="referral-count">Friends invited: <strong id="referral-count">0</strong></p>
-              </section>
+
               <section class="panel settings-card sessions-card" id="sessions-card">
                 <div class="panel-heading compact"><div><span class="panel-kicker">Account security</span><h2>Active sessions &amp; login history</h2></div></div>
                 <div class="login-history-list" id="login-history-list"></div>
                 <button class="btn btn-outline btn-small" id="logout-all-devices" type="button">Log out all devices</button>
               </section>
-            </div>
-
-            <div class="settings-footer">
-              <p><svg class="icon"><use href="#icon-shield"></use></svg> <span id="backend-status-text">Backend: connecting to monte-wallet-api.onrender.com...</span></p>
-              <div class="settings-footer-actions">
-                <button class="btn btn-outline btn-small btn-danger-soft" type="button" id="open-delete-account-btn">
-                  <svg class="icon"><use href="#icon-trash"></use></svg> Delete account permanently
-                </button>
-                <button class="btn btn-outline btn-small" type="button" data-logout>
-                  <svg class="icon"><use href="#icon-logout"></use></svg> Log out
-                </button>
-              </div>
             </div>
           </section>
 
@@ -1021,6 +1125,14 @@
       <button class="btn btn-primary btn-full" type="submit" id="auth-submit">Log in</button>
     </form>
 
+    <div class="auth-passkey-row" id="auth-passkey-row" hidden>
+      <div class="auth-divider"><span>or</span></div>
+      <button class="btn btn-soft btn-full" type="button" id="passkey-login-btn">
+        <svg class="icon"><use href="#icon-fingerprint"></use></svg> Sign in with a passkey
+      </button>
+      <p class="form-hint" id="passkey-login-hint">Enter your email above first, then use your fingerprint, face or screen lock.</p>
+    </div>
+
     <form id="verify-signup-form" class="stack-form" novalidate hidden>
       <div class="google-banner">
         <strong>Verify your email address</strong>
@@ -1085,6 +1197,47 @@
       <label class="field"><span>4-digit PIN</span><input type="password" id="wallet-unlock-pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required /></label>
       <p class="form-error" id="wallet-unlock-error" role="alert" hidden></p>
       <button class="btn btn-primary btn-full" id="wallet-unlock-submit" type="submit">Unlock wallet</button>
+      <button class="btn btn-soft btn-full" type="button" id="wallet-unlock-passkey" hidden>
+        <svg class="icon"><use href="#icon-fingerprint"></use></svg> Unlock with passkey
+      </button>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="twofa-dialog" aria-labelledby="twofa-title">
+    <span class="dialog-icon lime"><svg class="icon"><use href="#icon-shield"></use></svg></span>
+    <h2 id="twofa-title">Two-step verification</h2>
+    <p class="dialog-subtitle">Enter the 6-digit code we emailed to your address to finish signing in.</p>
+    <form id="twofa-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>6-digit code</span>
+        <input type="text" id="twofa-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" required />
+      </label>
+      <p class="form-error" id="twofa-login-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="text-button" type="button" id="twofa-resend">Resend code</button>
+        <button class="btn btn-primary" type="submit" id="twofa-submit">Verify &amp; sign in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="security-pin-dialog" aria-labelledby="security-pin-title">
+    <span class="dialog-icon coral"><svg class="icon"><use href="#icon-lock"></use></svg></span>
+    <h2 id="security-pin-title">Confirm it's you</h2>
+    <p class="dialog-subtitle" id="security-pin-subtitle">Enter your 4-digit PIN to continue.</p>
+    <form id="security-pin-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>4-digit PIN</span>
+        <input type="password" id="security-pin-input" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required />
+      </label>
+      <label class="field" id="security-code-row" hidden>
+        <span>6-digit email code</span>
+        <input type="text" id="security-code-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" />
+      </label>
+      <p class="form-error" id="security-pin-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="security-pin-submit">Confirm</button>
+      </div>
     </form>
   </dialog>
 
@@ -1744,7 +1897,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
-  <script src="./app.js?v=301a70e" defer></script>
+  <script src="./app.js?v=cd5f840" defer></script>
 </body>
 </html>
 

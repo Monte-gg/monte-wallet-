@@ -293,3 +293,86 @@ export async function sendBillReminderEmail({ email, name = "there", billName, a
   });
   return sendEmail({ to: email, toName: name, subject: `Monte Wallet — ${safeBill} ${dueText}`, html });
 }
+
+export async function sendEmailChangedEmail({ oldEmail, newEmail, name = "there" }) {
+  const safeName = escapeHtml(name || "there");
+  const safeOld = escapeHtml(oldEmail || "");
+  const safeNew = escapeHtml(newEmail || "");
+
+  const newHtml = renderWalletEmail({
+    preheader: `Your Monte Wallet email is now ${newEmail}.`,
+    eyebrow: "ACCOUNT · EMAIL UPDATED",
+    heading: `Email updated, ${safeName}`,
+    bodyHtml: `<p style="margin:0 0 10px;">Your Monte Wallet sign-in and alert email address has been changed from <strong>${safeOld}</strong> to <strong>${safeNew}</strong>.</p><p style="margin:0;">Future receipts, security alerts, and 2-Step Verification codes will arrive at this address.</p>`,
+    ctaLabel: "Open Monte Wallet",
+    ctaUrl: `${APP_URL}/`
+  });
+
+  const oldHtml = renderWalletEmail({
+    preheader: "Your Monte Wallet email address was changed.",
+    eyebrow: "SECURITY NOTICE",
+    heading: `Email changed on your wallet`,
+    bodyHtml: `<p style="margin:0;">Hi ${safeName}, the email address on your Monte Wallet was changed from <strong>${safeOld}</strong> to <strong>${safeNew}</strong>. If you did not authorize this change, contact Monte Wallet Support immediately.</p>`
+  });
+
+  const [newRes] = await Promise.all([
+    sendEmail({ to: newEmail, toName: name, subject: "Monte Wallet — Your email address was updated", html: newHtml }),
+    oldEmail && oldEmail !== newEmail
+      ? sendEmail({ to: oldEmail, toName: name, subject: "Monte Wallet — Security notice: email changed", html: oldHtml }).catch(() => ({ sent: false }))
+      : Promise.resolve({ sent: false })
+  ]);
+  return newRes;
+}
+
+export async function sendSupportTicketEmail({ fromEmail, fromName = "Monte User", category = "General", reference = "", message = "" }) {
+  const supportInbox = (
+    process.env.SUPPORT_EMAIL ||
+    process.env.BREVO_SENDER_EMAIL ||
+    process.env.EMAIL_FROM ||
+    "samuelnzunga405@gmail.com"
+  ).trim();
+  const ticketId = `MW-SUP-${Date.now().toString(36).toUpperCase()}`;
+  const safeName = escapeHtml(fromName || "Monte User");
+  const safeEmail = escapeHtml(fromEmail || "unknown");
+  const safeCat = escapeHtml(category || "General");
+  const safeRef = escapeHtml(reference || "—");
+  const safeMsg = escapeHtml(message || "").replace(/\n/g, "<br />");
+
+  const adminHtml = renderWalletEmail({
+    preheader: `[${ticketId}] ${category} support request from ${fromEmail}`,
+    eyebrow: `SUPPORT TICKET · ${ticketId}`,
+    heading: `${safeCat} help request`,
+    bodyHtml: `
+      <p style="margin:0 0 10px;"><strong>From:</strong> ${safeName} (${safeEmail})<br />
+      <strong>Category:</strong> ${safeCat}<br />
+      <strong>Transaction / Ref:</strong> ${safeRef}</p>
+      <div style="padding:14px 16px;border-radius:12px;background:#f6f3ec;border:1px solid #e5e3da;font-size:14px;color:#13241f;">
+        ${safeMsg}
+      </div>
+    `
+  });
+
+  const sent = await sendEmail({
+    to: supportInbox,
+    toName: "Monte Wallet Support",
+    subject: `[${ticketId}] Monte Wallet Support: ${category}`,
+    html: adminHtml
+  });
+
+  if (fromEmail && sent?.sent) {
+    const ackHtml = renderWalletEmail({
+      preheader: `We received your Monte Wallet support request (${ticketId}).`,
+      eyebrow: "HELP & SUPPORT",
+      heading: `We got your message, ${safeName}`,
+      bodyHtml: `<p style="margin:0 0 10px;">Thanks for reaching out! Your support ticket <strong>${escapeHtml(ticketId)}</strong> (${safeCat}) has been received and our team will reply to <strong>${safeEmail}</strong>.</p><p style="margin:0;color:#718079;font-size:13px;">Reference: ${safeRef}</p>`
+    });
+    sendEmail({
+      to: fromEmail,
+      toName: fromName,
+      subject: `Monte Wallet Support — Ticket ${ticketId} received`,
+      html: ackHtml
+    }).catch(() => {});
+  }
+
+  return { ticketId, sent: Boolean(sent?.sent) };
+}

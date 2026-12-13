@@ -89,10 +89,20 @@
       title: "Account security",
       subtitle: "PIN, two-step verification, passkeys, limits and emergency freeze."
     },
+    "payment-methods": {
+      eyebrow: "Payment methods",
+      title: "Payment methods",
+      subtitle: "Add, view, and manage M-Pesa numbers saved in Monte Wallet."
+    },
     settings: {
       eyebrow: "Settings",
-      title: "Wallet & payment settings",
-      subtitle: "Manage wallet preferences and your M-Pesa payment method."
+      title: "Wallet settings",
+      subtitle: "Manage currency display, auto-save rules, alerts, and appearance."
+    },
+    help: {
+      eyebrow: "Help & Support",
+      title: "Help center",
+      subtitle: "Answers, troubleshooting tips, and direct support for Monte Wallet."
     }
   };
 
@@ -1224,7 +1234,9 @@
     const renderView = {
       profile: renderSettings,
       security: renderSecurity,
+      "payment-methods": renderMethods,
       settings: renderSettings,
+      help: renderHelp,
       activity: renderActivity,
       bills: renderBills,
       savings: renderSavings,
@@ -1269,7 +1281,9 @@
       ["bills", renderBills],
       ["savings", renderSavings],
       ["receipts", renderReceipts],
+      ["payment methods", renderMethods],
       ["settings", renderSettings],
+      ["help", renderHelp],
       ["balance alert", renderLowBalance],
       ["notifications", generateWalletNotifications],
       ["page header", renderTopbar]
@@ -2718,7 +2732,17 @@
     const wallet = user.wallet;
 
     setIfIdle("#profile-name", user.fullName);
-    setIfIdle("#profile-email", user.email);
+    const profileEmailInput = $("#profile-email");
+    if (profileEmailInput) profileEmailInput.value = user.email || "";
+    const emailHint = $("#profile-email-hint");
+    if (emailHint) {
+      emailHint.textContent =
+        String(user.authProvider || "").toLowerCase() === "google"
+          ? "Originally created with Google Sign-Up · Click Change email to switch your wallet login & alert address."
+          : "Used for sign-in, receipts, and Brevo security alerts.";
+    }
+    const changeEmailBtn = $("#open-change-email-btn");
+    if (changeEmailBtn) changeEmailBtn.hidden = Boolean(state.isGuest);
     setCountryPickerValue("profile", user.country || "Kenya");
     setIfIdle("#profile-phone", user.phone || "");
     const deleteAcctBtn = $("#open-delete-account-btn");
@@ -3363,6 +3387,12 @@
     return icon("wallet");
   }
 
+  function maskMpesaLast4(detail = "") {
+    const digits = String(detail || "").replace(/\D/g, "");
+    const last4 = digits.slice(-4) || "0000";
+    return `Safaricom M-Pesa •••• ${last4}`;
+  }
+
   function renderMethods() {
     const walletMethods = Array.isArray(state.user.wallet.methods) ? state.user.wallet.methods : [];
     const methods = walletMethods.filter((method) => method?.type === "mpesa");
@@ -3382,44 +3412,55 @@
       writeUsers(users);
       scheduleBackendSync();
     }
+
+    const countBadge = $("#methods-count-badge");
+    if (countBadge) {
+      countBadge.textContent = `${methods.length} saved`;
+    }
+
     const container = $("#methods-list");
+    if (!container) return;
 
     if (!methods.length) {
       container.innerHTML = emptyState(
-        "Add an M-Pesa number",
-        "Save a Kenyan M-Pesa number to use live ProwlPay deposits and withdrawals.",
-        "phone",
-        `<button class="btn btn-soft btn-small" type="button" data-open-dialog="method">Add M-Pesa</button>`
+        "No M-Pesa number saved yet",
+        "Add a Kenyan Safaricom M-Pesa number to enable live ProwlPay STK Push deposits and B2C withdrawals (min KES 10).",
+        "credit-card",
+        `<button class="btn btn-primary btn-pill btn-small" type="button" data-open-dialog="method">${icon("plus")} Add payment method</button>`
       );
       return;
     }
 
     container.innerHTML = methods
       .map((method) => {
+        const displayLabel = method.name && method.name !== "M-Pesa" ? method.name : "Safaricom M-Pesa";
+        const maskedLine = maskMpesaLast4(method.detail);
         return `
-          <div class="method-row">
-            <span class="method-row-icon method-row-logo">${methodLogoSvg(method.type)}</span>
-            <div class="method-row-copy">
-              <strong>${escapeHtml(method.name)}${
-          method.isDefault ? `<span class="default-badge">Default</span>` : ""
-        }</strong>
-              <span>${escapeHtml(method.detail)}</span>
+          <article class="pm-method-card ${method.isDefault ? "is-default" : ""}">
+            <div class="pm-method-main">
+              <span class="pm-method-logo">${methodLogoSvg(method.type)}</span>
+              <div class="pm-method-copy">
+                <div class="pm-method-title-row">
+                  <strong>${escapeHtml(displayLabel)}</strong>
+                  ${method.isDefault ? `<span class="default-badge">Default</span>` : ""}
+                </div>
+                <span class="pm-method-masked">${escapeHtml(maskedLine)}</span>
+                <span class="pm-method-raw">${escapeHtml(method.detail)}</span>
+              </div>
             </div>
-            ${
-              method.isDefault
-                ? ""
-                : `<button class="method-action" type="button" data-method-default="${escapeHtml(
-                    method.id
-                  )}" title="Make default" aria-label="Make ${escapeHtml(
-                    method.name
-                  )} the default method">${icon("star")}</button>`
-            }
-            <button class="method-action danger" type="button" data-method-delete="${escapeHtml(
-              method.id
-            )}" title="Delete method" aria-label="Delete ${escapeHtml(method.name)}">
-              ${icon("trash")}
-            </button>
-          </div>
+            <div class="pm-method-actions">
+              ${
+                method.isDefault
+                  ? ""
+                  : `<button class="btn btn-soft btn-small pm-action-btn" type="button" data-method-default="${escapeHtml(
+                      method.id
+                    )}" aria-label="Set ${escapeHtml(displayLabel)} as default">Set Default</button>`
+              }
+              <button class="btn btn-outline btn-small btn-danger-soft pm-action-btn" type="button" data-method-delete="${escapeHtml(
+                method.id
+              )}" aria-label="Remove ${escapeHtml(displayLabel)}">Remove</button>
+            </div>
+          </article>
         `;
       })
       .join("");
@@ -3448,11 +3489,13 @@
         "Save your Kenyan M-Pesa number in Payment methods to use live ProwlPay deposits.",
         "info"
       );
-      switchView("settings");
+      switchView("payment-methods");
       const card = $("#methods-card");
-      card.classList.remove("attention");
-      void card.offsetWidth;
-      card.classList.add("attention");
+      if (card) {
+        card.classList.remove("attention");
+        void card.offsetWidth;
+        card.classList.add("attention");
+      }
       openMethodDialog();
       return;
     }
@@ -3591,11 +3634,13 @@
         "Withdrawals need somewhere to send the money.",
         "info"
       );
-      switchView("settings");
+      switchView("payment-methods");
       const card = $("#methods-card");
-      card.classList.remove("attention");
-      void card.offsetWidth;
-      card.classList.add("attention");
+      if (card) {
+        card.classList.remove("attention");
+        void card.offsetWidth;
+        card.classList.add("attention");
+      }
       openMethodDialog();
       return;
     }
@@ -4121,6 +4166,19 @@
     });
 
     $("#profile-photo-input")?.addEventListener("change", handlePhotoUpload);
+    $("#open-change-email-btn")?.addEventListener("click", openChangeEmailDialog);
+    $("#change-email-form")?.addEventListener("submit", handleChangeEmailSubmit);
+    $("#change-email-send-otp")?.addEventListener("click", handleSendChangeEmailOtp);
+
+    $("#help-faq-search")?.addEventListener("input", filterHelpFaqs);
+    $$("[data-help-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $$("[data-help-cat]").forEach((item) => item.classList.toggle("is-active", item === btn));
+        state.helpCategory = btn.dataset.helpCat || "all";
+        filterHelpFaqs();
+      });
+    });
+    $("#help-support-form")?.addEventListener("submit", handleSupportSubmit);
 
     $("#forgot-pin-link")?.addEventListener("click", openForgotPinDialog);
     $("#forgot-pin-request-form")?.addEventListener("submit", handleForgotPinRequest);
@@ -6117,17 +6175,12 @@
     if (guardGuestAction("save profile changes")) return;
 
     const name = $("#profile-name").value.trim();
-    const email = $("#profile-email").value.trim().toLowerCase();
+    const email = state.user.email.trim().toLowerCase();
     const country = $("#profile-country")?.value || "Kenya";
     const phone = $("#profile-phone")?.value.trim() || "";
 
     if (name.length < 2) {
       setFormError("profile-error", "Please enter your full name.");
-      return;
-    }
-    const emailErr = validateEmailStrict(email);
-    if (emailErr) {
-      setFormError("profile-error", emailErr);
       return;
     }
     if (phone) {
@@ -6139,32 +6192,281 @@
     }
 
     const users = loadUsers();
-    const oldEmail = state.user.email.toLowerCase();
-    const otherUser = users[email];
-
-    if (otherUser && otherUser.id !== state.user.id) {
-      setFormError("profile-error", "Another wallet already uses that email.");
-      return;
-    }
-
     state.user.fullName = name;
-    state.user.email = email;
     state.user.country = country;
     state.user.phone = phone;
-
-    if (oldEmail !== email) {
-      delete users[oldEmail];
-      users[email] = state.user;
-      writeUsers(users);
-      saveSession(email);
-    } else {
-      users[email] = state.user;
-      writeUsers(users);
-    }
+    users[email] = state.user;
+    writeUsers(users);
 
     scheduleBackendSync();
     renderAll();
     showToast("Profile saved", "Your account details were updated.", "success");
+  }
+
+  /* ---------- 22b. Change Email & Help Center ---------- */
+
+  let changeEmailOtpTimer = null;
+
+  function openChangeEmailDialog() {
+    if (guardGuestAction("change your email address")) return;
+    if (!state.user) return;
+
+    const form = $("#change-email-form");
+    form?.reset();
+    clearFormError("change-email-error");
+
+    const currentInput = $("#change-email-current");
+    if (currentInput) currentInput.value = state.user.email || "";
+
+    const isGoogle = String(state.user.authProvider || "").toLowerCase() === "google";
+    const googleNote = $("#change-email-google-note");
+    if (googleNote) googleNote.hidden = !isGoogle;
+
+    const twoFaOn = securityMeta().email2fa?.enabled === true;
+    const otpRow = $("#change-email-otp-row");
+    if (otpRow) otpRow.hidden = !twoFaOn;
+
+    const submit = $("#change-email-submit");
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = "Update email";
+    }
+
+    openDialog("change-email-dialog");
+  }
+
+  async function handleSendChangeEmailOtp() {
+    if (!state.user || state.isGuest) return;
+    clearFormError("change-email-error");
+    const btn = $("#change-email-send-otp");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+    }
+
+    const res = await apiFetch("/api/security/2fa/send-code", {
+      method: "POST",
+      timeoutMs: 12_000
+    });
+
+    if (!res.ok) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Send code";
+      }
+      setFormError("change-email-error", res.data?.error || "Could not send 2FA code right now.");
+      return;
+    }
+
+    showToast("Security code sent", `Check ${state.user.email} for your 6-digit verification code.`, "info");
+    if (changeEmailOtpTimer) window.clearInterval(changeEmailOtpTimer);
+    let left = 30;
+    if (btn) btn.textContent = `Resend (${left}s)`;
+    changeEmailOtpTimer = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(changeEmailOtpTimer);
+        changeEmailOtpTimer = null;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Resend code";
+        }
+      } else if (btn) {
+        btn.textContent = `Resend (${left}s)`;
+      }
+    }, 1000);
+  }
+
+  async function handleChangeEmailSubmit(event) {
+    event.preventDefault();
+    clearFormError("change-email-error");
+    if (guardGuestAction("change your email address")) return;
+    if (!state.user) return;
+
+    const oldEmail = state.user.email.trim().toLowerCase();
+    const newEmail = ($("#change-email-new")?.value || "").trim().toLowerCase();
+    const pin = ($("#change-email-pin")?.value || "").trim();
+    const otpCode = ($("#change-email-otp")?.value || "").trim();
+    const twoFaOn = securityMeta().email2fa?.enabled === true;
+
+    const emailErr = validateEmailStrict(newEmail);
+    if (emailErr) {
+      setFormError("change-email-error", emailErr);
+      return;
+    }
+    if (newEmail === oldEmail) {
+      setFormError("change-email-error", "Please enter a new email address different from your current one.");
+      return;
+    }
+    if (!isPin(pin)) {
+      setFormError("change-email-error", "Enter your current 4-digit PIN to authorize this change.");
+      return;
+    }
+    if (twoFaOn && !/^\d{6}$/.test(otpCode)) {
+      setFormError("change-email-error", "Enter the 6-digit 2-Step Verification code from your current email.");
+      return;
+    }
+
+    const users = loadUsers();
+    const conflict = users[newEmail];
+    if (conflict && conflict.id !== state.user.id) {
+      setFormError("change-email-error", "Another wallet on this device already uses that email.");
+      return;
+    }
+
+    const submit = $("#change-email-submit");
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Updating...";
+    }
+
+    try {
+      const pinHash = await hashPin(pin);
+      if (state.user.pinHash && pinHash !== state.user.pinHash) {
+        setFormError("change-email-error", "Your 4-digit PIN is not correct.");
+        return;
+      }
+
+      const res = await apiFetch("/api/wallet/change-email", {
+        method: "POST",
+        body: { newEmail, pinHash, ...(twoFaOn ? { otpCode } : {}) },
+        timeoutMs: 14_000
+      });
+
+      if (!res.ok && !res.networkError) {
+        if (res.data?.requireOtp) {
+          const otpRow = $("#change-email-otp-row");
+          if (otpRow) otpRow.hidden = false;
+        }
+        setFormError("change-email-error", res.data?.error || "Could not update email address.");
+        return;
+      }
+
+      // If a active Supabase OAuth user token is cached in browser storage, trigger updateUser too
+      try {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i) || "";
+          if (k.startsWith("sb-") && k.endsWith("-auth-token")) {
+            const parsed = JSON.parse(localStorage.getItem(k) || "{}");
+            const sbToken = parsed?.access_token;
+            if (sbToken) {
+              await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+                method: "PUT",
+                headers: {
+                  apikey: SUPABASE_PUBLISHABLE_KEY,
+                  Authorization: `Bearer ${sbToken}`,
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ email: newEmail })
+              }).catch(() => {});
+            }
+          }
+        }
+      } catch {}
+
+      if (res.ok && res.data?.user) {
+        state.user = res.data.user;
+        if (res.data.token) saveAuthToken(res.data.token);
+      } else {
+        state.user.email = newEmail;
+      }
+
+      delete users[oldEmail];
+      users[newEmail] = state.user;
+      writeUsers(users);
+      saveSession(newEmail);
+
+      $("#change-email-dialog")?.close();
+      renderAll();
+      showToast(
+        "Email updated",
+        res.data?.message || `Your Monte Wallet email is now ${newEmail}.`,
+        "success"
+      );
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = "Update email";
+      }
+    }
+  }
+
+  function renderHelp() {
+    filterHelpFaqs();
+  }
+
+  function filterHelpFaqs() {
+    const query = ($("#help-faq-search")?.value || "").trim().toLowerCase();
+    const cat = state.helpCategory || "all";
+    const items = $$("#help-faq-list .faq-item");
+    let visible = 0;
+
+    items.forEach((item) => {
+      const itemCat = item.dataset.faqCat || "all";
+      const catMatch = cat === "all" || itemCat === cat;
+      const textMatch = !query || item.textContent.toLowerCase().includes(query);
+      const show = catMatch && textMatch;
+      item.hidden = !show;
+      if (show) {
+        visible += 1;
+        if (query) item.open = true;
+      }
+    });
+
+    const emptyNote = $("#help-faq-empty");
+    if (emptyNote) emptyNote.hidden = visible > 0;
+  }
+
+  async function handleSupportSubmit(event) {
+    event.preventDefault();
+    clearFormError("help-support-error");
+
+    const category = $("#help-support-category")?.value || "General";
+    const reference = ($("#help-support-ref")?.value || "").trim();
+    const message = ($("#help-support-message")?.value || "").trim();
+
+    if (message.length < 8) {
+      setFormError("help-support-error", "Please enter at least a short sentence describing how we can help.");
+      return;
+    }
+
+    const submit = $("#help-support-submit");
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Sending...";
+    }
+
+    try {
+      const email = state.isGuest || !state.user?.email ? "samuelnzunga405@gmail.com" : state.user.email;
+      const name = state.user?.fullName || "Monte Wallet User";
+      const res = await apiFetch("/api/support/ticket", {
+        method: "POST",
+        body: { email, name, category, reference, message },
+        timeoutMs: 12_000
+      });
+
+      if (res.ok && res.data?.ok) {
+        $("#help-support-form")?.reset();
+        showToast(
+          "Support request sent",
+          `Ticket ${res.data.ticketId || "received"} logged — we'll reply to ${email}.`,
+          "success"
+        );
+        return;
+      }
+
+      // Graceful mailto fallback if offline or Brevo unavailable
+      const subject = encodeURIComponent(`Monte Wallet Support: ${category}${reference ? ` (${reference})` : ""}`);
+      const body = encodeURIComponent(`Account: ${name} (${email})\nReference: ${reference || "—"}\n\n${message}`);
+      window.open(`mailto:samuelnzunga405@gmail.com?subject=${subject}&body=${body}`, "_blank", "noopener");
+      $("#help-support-form")?.reset();
+      showToast("Opened email draft", "Your message is ready to send in your email app.", "info");
+    } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = "Send message";
+      }
+    }
   }
 
   async function handlePinSubmit(event) {

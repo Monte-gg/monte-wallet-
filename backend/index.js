@@ -24,6 +24,7 @@ import {
   getUserByIdentifier,
   getUserByReferralCode,
   listChamas,
+  migrateUserEmailReferences,
   normalizePhoneDigits,
   reserveWalletWithdrawal,
   saveUser,
@@ -51,9 +52,11 @@ import {
   sendAccountDeletedEmail,
   sendBillReminderEmail,
   sendDepositConfirmationEmail,
+  sendEmailChangedEmail,
   sendLoginAlertEmail,
   sendPinResetEmail,
   sendSecurityCodeEmail,
+  sendSupportTicketEmail,
   sendWithdrawalAlertEmail,
   sendVerificationCodeEmail,
   sendWelcomeEmail
@@ -1523,6 +1526,9 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
     };
 
     const saved = await syncWalletUser(updated, currentEmail);
+    if (nextEmail !== currentEmail) {
+      migrateUserEmailReferences(currentEmail, nextEmail).catch(() => {});
+    }
     const token = nextEmail !== currentEmail ? signToken({ id: saved.id, email: saved.email, sessionVersion: saved.wallet.sessionVersion }) : undefined;
     return res.json({ ok: true, user: saved, ...(token ? { token } : {}) });
   } catch (err) {
@@ -1535,6 +1541,188 @@ app.put("/api/wallet/sync", requireWalletAuth, async (req, res) => {
       });
     }
     return res.status(500).json({ ok: false, error: "Failed to sync wallet." });
+  }
+});
+
+app.post("/api/wallet/change-email", requireWalletAuth, async (req, res) => {
+  try {
+    const currentEmail = normalizeEmail(req.walletAuth.email);
+    const existing = await getUserByEmail(currentEmail);
+    if (!existing) {
+      return res.status(404).json({ ok: false, error: "Wallet account not found." });
+    }
+
+    const nextEmail = normalizeEmail(req.body?.newEmail || req.body?.email);
+    const pinHash = String(req.body?.pinHash || "").trim();
+    const otpCode = String(req.body?.otpCode || req.body?.code || "").trim();
+
+    if (!EMAIL_RE.test(nextEmail)) {
+      return res.status(400).json({ ok: false, error: "Please enter a valid new email address." });
+    }
+    if (nextEmail === currentEmail) {
+      return res.status(400).json({ ok: false, error: "Please enter a different email address from your current one." });
+    }
+
+    const [localPart, domain] = nextEmail.split("@");
+    if (DOMAIN_TYPOS[domain]) {
+      return res.status(400).json({
+        ok: false,
+        error: `Did you mean ${localPart}@${DOMAIN_TYPOS[domain]}? Please check your email spelling.`
+      });
+    }
+    if (DISPOSABLE_DOMAINS.has(domain)) {
+      return res.status(400).json({
+        ok: false,
+        error: "Please use a permanent email address instead of a disposable inbox."
+      });
+    }
+    if (domain === "gmail.com") {
+      const cleanLocal = localPart.split("+")[0];
+      if (
+        cleanLocal.length < 6 ||
+        cleanLocal.length > 30 ||
+        !/^[a-z0-9.]+$/.test(cleanLocal) ||
+        cleanLocal.startsWith(".") ||
+        cleanLocal.endsWith(".") ||
+        cleanLocal.includes("..")
+      ) {
+        return res.status(400).json({
+          ok: false,
+          error: "That Gmail address format is not valid. Gmail usernames use 6–30 letters, numbers, or dots."
+        });
+      }
+    }
+
+    try {
+      const mx = await Promise.race([
+        dns.resolveMx(domain),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("MX timeout")), 3000))
+      ]);
+      if (!Array.isArray(mx) || mx.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: `The email domain "${domain}" cannot receive mail. Please use a valid email address.`
+        });
+      }
+    } catch (mxErr) {
+      if (mxErr?.code === "ENOTFOUND" || mxErr?.code === "ENODATA") {
+        return res.status(400).json({
+          ok: false,
+          error: `The email domain "${domain}" does not exist. Please check your email address.`
+        });
+      }
+    }
+
+    if (!pinHash || !safeEqual(pinHash, existing.pinHash)) {
+      return res.status(401).json({ ok: false, error: "Incorrect 4-digit PIN." });
+    }
+
+    const security = normalizeSecurityMeta(getSecurityMeta(existing.wallet));
+    if (security.email2fa?.enabled) {
+      if (!/^\d{6}$/.test(otpCode)) {
+        return res.status(401).json({
+          ok: false,
+          requireOtp: true,
+          error: "2-Step Verification is enabled. Send and enter the 6-digit code from your current email."
+        });
+      }
+      if (!consumeSecurityOtp(existing.email, otpCode, "security")) {
+        return res.status(401).json({
+          ok: false,
+          requireOtp: true,
+          error: "That 6-digit security code is incorrect or expired."
+        });
+      }
+    }
+
+    const conflict = await getUserByEmail(nextEmail);
+    if (conflict && conflict.id !== existing.id) {
+      return res.status(409).json({ ok: false, error: "Another Monte Wallet account already uses that email address." });
+    }
+
+    const updatedCandidate = {
+      ...existing,
+      email: nextEmail,
+      wallet: defaultWallet(existing.wallet, existing.phone)
+    };
+
+    let saved;
+    try {
+      saved = await syncWalletUser(updatedCandidate, currentEmail);
+    } catch (syncErr) {
+      if (syncErr?.status === 503) {
+        saved = await saveUser(updatedCandidate, currentEmail);
+      } else {
+        throw syncErr;
+      }
+    }
+
+    const authOutcome = await migrateUserEmailReferences(currentEmail, nextEmail);
+    const token = signToken({
+      id: saved.id,
+      email: saved.email,
+      sessionVersion: saved.wallet?.sessionVersion
+    });
+
+    sendEmailChangedEmail({
+      oldEmail: currentEmail,
+      newEmail: nextEmail,
+      name: saved.fullName
+    }).catch(() => {});
+
+    const isGoogleAccount = String(saved.authProvider || existing.authProvider || "").toLowerCase() === "google";
+    const authNote = isGoogleAccount
+      ? authOutcome.supabaseAuthUpdated
+        ? "Your Monte Wallet and Supabase account emails were updated. Note: Google sign-in remained linked to your original Google account; log in anytime with your new email + 4-digit PIN."
+        : "Your Monte Wallet email was updated! Because this account originally signed up with Google, log in using your new email (or phone) + 4-digit PIN."
+      : "Your email address has been updated across your Monte Wallet account.";
+
+    return res.json({
+      ok: true,
+      user: saved,
+      token,
+      isGoogleAccount,
+      supabaseAuthUpdated: authOutcome.supabaseAuthUpdated,
+      message: authNote
+    });
+  } catch (err) {
+    console.error("POST /api/wallet/change-email failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not change email right now. Please try again." });
+  }
+});
+
+app.post("/api/support/ticket", async (req, res) => {
+  try {
+    const authEmail = requestAuthEmail(req);
+    const fromEmail = normalizeEmail(req.body?.email || authEmail);
+    const fromName = String(req.body?.name || "Monte Wallet User").trim().slice(0, 80);
+    const category = String(req.body?.category || "General").trim().slice(0, 60);
+    const reference = String(req.body?.reference || "").trim().slice(0, 60);
+    const message = String(req.body?.message || "").trim().slice(0, 2000);
+
+    if (!EMAIL_RE.test(fromEmail)) {
+      return res.status(400).json({ ok: false, error: "Please provide a valid reply email address." });
+    }
+    if (message.length < 8) {
+      return res.status(400).json({ ok: false, error: "Please describe your issue or question (at least 8 characters)." });
+    }
+
+    const result = await sendSupportTicketEmail({
+      fromEmail,
+      fromName,
+      category,
+      reference,
+      message
+    });
+
+    return res.json({
+      ok: true,
+      ticketId: result.ticketId,
+      delivered: result.sent
+    });
+  } catch (err) {
+    console.error("POST /api/support/ticket failed:", err);
+    return res.status(500).json({ ok: false, error: "Could not submit support request right now." });
   }
 });
 

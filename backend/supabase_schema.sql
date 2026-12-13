@@ -729,6 +729,12 @@ begin
    where user_id = v_row.id
      and user_email <> lower(trim(p_email));
 
+  if to_regclass('public.monte_chamas') is not null then
+    execute
+      'update public.monte_chamas set owner_email = $1, updated_at = clock_timestamp() where lower(owner_email) = $2 and owner_email <> $1'
+      using lower(trim(p_email)), lower(trim(p_current_email));
+  end if;
+
   return jsonb_build_object('ok', true, 'user', to_jsonb(v_row));
 end;
 $$;

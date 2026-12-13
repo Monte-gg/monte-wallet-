@@ -664,3 +664,94 @@ export async function findChamaByContributionReference(reference) {
     ) || null
   );
 }
+
+export async function migrateUserEmailReferences(oldEmail, newEmail) {
+  const prevKey = String(oldEmail || "").trim().toLowerCase();
+  const nextKey = String(newEmail || "").trim().toLowerCase();
+  const outcome = { supabaseAuthUpdated: false, authNote: "" };
+  if (!prevKey || !nextKey || prevKey === nextKey) return outcome;
+
+  // 1. Update Supabase Auth user email when service-role / secret key is configured
+  if (SUPABASE_URL && SUPABASE_ADMIN_KEY) {
+    try {
+      const adminHeaders = {
+        apikey: SUPABASE_ADMIN_KEY,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      };
+      if (SUPABASE_ADMIN_KEY.split(".").length === 3) {
+        adminHeaders.Authorization = `Bearer ${SUPABASE_ADMIN_KEY}`;
+      }
+      const listRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=1&per_page=200`, {
+        method: "GET",
+        headers: adminHeaders,
+        signal: AbortSignal.timeout(8000)
+      });
+      if (listRes.ok) {
+        const listJson = await listRes.json().catch(() => ({}));
+        const users = Array.isArray(listJson?.users) ? listJson.users : [];
+        const authUser = users.find((u) => String(u?.email || "").trim().toLowerCase() === prevKey);
+        if (authUser?.id) {
+          const updRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUser.id)}`, {
+            method: "PUT",
+            headers: adminHeaders,
+            body: JSON.stringify({ email: nextKey, email_confirm: true }),
+            signal: AbortSignal.timeout(8000)
+          });
+          outcome.supabaseAuthUpdated = updRes.ok;
+        }
+      }
+    } catch (err) {
+      console.warn("[store] Supabase Auth admin email update skipped:", err.message);
+    }
+  }
+
+  // 2. Update monte_chamas.owner_email and wallet_deposits.user_email in Supabase REST
+  if (hasSupabaseConfig) {
+    try {
+      await supabaseRest(`monte_chamas?owner_email=eq.${encodeURIComponent(prevKey)}`, {
+        method: "PATCH",
+        prefer: "return=minimal",
+        body: { owner_email: nextKey, updated_at: new Date().toISOString() }
+      });
+    } catch (err) {
+      console.warn("[store] Supabase chama owner_email migration skipped:", err.message);
+    }
+    try {
+      await supabaseRest(`wallet_deposits?user_email=eq.${encodeURIComponent(prevKey)}`, {
+        method: "PATCH",
+        prefer: "return=minimal",
+        body: { user_email: nextKey, updated_at: new Date().toISOString() }
+      });
+    } catch (err) {
+      console.warn("[store] Supabase deposit user_email migration skipped:", err.message);
+    }
+  }
+
+  // 3. Update local fallback stores
+  try {
+    const chamas = await readLocalChamas();
+    let chamasDirty = false;
+    for (const item of Object.values(chamas)) {
+      if (String(item?.owner_email || "").toLowerCase() === prevKey) {
+        item.owner_email = nextKey;
+        chamasDirty = true;
+      }
+    }
+    if (chamasDirty) await writeLocalChamas(chamas);
+  } catch {}
+
+  try {
+    const deposits = await readLocalDeposits();
+    let depositsDirty = false;
+    for (const item of Object.values(deposits)) {
+      if (String(item?.user_email || "").toLowerCase() === prevKey) {
+        item.user_email = nextKey;
+        depositsDirty = true;
+      }
+    }
+    if (depositsDirty) await writeLocalDeposits(deposits);
+  } catch {}
+
+  return outcome;
+}

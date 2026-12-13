@@ -7341,8 +7341,15 @@
     `;
 
     region.appendChild(toast);
-    if (typeof region.showPopover === "function" && region.dataset.popoverShown !== "true") {
-      try { region.showPopover(); region.dataset.popoverShown = "true"; } catch { /* Fall back to the fixed toast layer. */ }
+    if (typeof region.showPopover === "function") {
+      try {
+        // Re-insert into the top layer so toasts always render above open dialogs.
+        if (region.dataset.popoverShown === "true" && typeof region.hidePopover === "function") {
+          try { region.hidePopover(); } catch { /* already hidden */ }
+        }
+        region.showPopover();
+        region.dataset.popoverShown = "true";
+      } catch { /* Fall back to the fixed toast layer. */ }
     }
     window.setTimeout(() => {
       toast.classList.add("is-leaving");

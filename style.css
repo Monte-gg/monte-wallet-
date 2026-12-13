@@ -3399,6 +3399,10 @@ input[type="number"]::-webkit-inner-spin-button {
   padding: 26px;
 }
 
+#receipt-dialog #receipt-content {
+  margin-top: 42px;
+}
+
 .receipt-close {
   background: var(--white);
 }
@@ -4297,6 +4301,10 @@ input[type="number"]::-webkit-inner-spin-button {
 
   .receipt-dialog {
     padding: 18px;
+  }
+
+  #receipt-dialog #receipt-content {
+    margin-top: 46px;
   }
 
   .dialog-actions {
@@ -5864,7 +5872,7 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .mpesa-live-info { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: linear-gradient(145deg, var(--paper), var(--white)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 74%), 0 5px 14px rgb(6 28 21 / 5%); }
 .mpesa-live-info > div { min-width: 0; }
 .mpesa-live-info strong { display: block; font-size: 11px; }
-.mpesa-live-info p { margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.mpesa-live-info p { margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.5; overflow-wrap: break-word; word-break: normal; }
 .mpesa-live-dot { flex: 0 0 8px; width: 8px; height: 8px; margin-top: 3px; border-radius: 50%; background: #39bd83; box-shadow: 0 0 0 4px rgb(57 189 131 / 14%), 0 0 12px rgb(57 189 131 / 46%); }
 .settings-grid { align-items: stretch; }
 .methods-card { display: flex; flex-direction: column; }
@@ -5912,10 +5920,10 @@ button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
   .virtual-card-wordmark { letter-spacing: .04em; }
 }
 .mpesa-live-heading { display: flex; align-items: flex-start; gap: 10px; }
-.mpesa-live-features { display: grid; gap: 8px; width: 100%; padding-top: 10px; border-top: 1px solid var(--line); }
-.mpesa-live-features > div { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.mpesa-live-features { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; padding-top: 10px; border-top: 1px solid var(--line); }
+.mpesa-live-features > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .mpesa-live-features span { color: var(--muted); font-size: 10px; }
-.mpesa-live-features strong { text-align: right; overflow-wrap: anywhere; }
+.mpesa-live-features strong { text-align: left; overflow-wrap: break-word; word-break: normal; }
 .view-actions-only { justify-content: flex-end; margin-bottom: 14px; }
 .dialog:not([open]) { transform: translateY(16px) scale(.975); opacity: 0; }
 .field input:focus, .field select:focus { box-shadow: 0 0 0 3px rgb(43 165 113 / 13%), inset 0 1px 2px rgb(6 28 21 / 4%); }
@@ -6734,26 +6742,11 @@ button.chama-chip.is-selected {
 /* Dedicated Payment methods view */
 .pm-page-header {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 22px;
-}
-
-.pm-page-copy {
-  min-width: 0;
-}
-
-.pm-page-copy h2 {
-  font-size: clamp(24px, 3vw, 30px);
-  margin-top: 4px;
-}
-
-.pm-page-copy p {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 14px;
 }
 
 .pm-grid {

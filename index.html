@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261213c" />
+  <link rel="stylesheet" href="./style.css?v=20261213d" />
 </head>
 <body>
 
@@ -950,11 +950,6 @@
           <!-- PAYMENT METHODS -->
           <section class="view" id="view-payment-methods" hidden>
             <div class="pm-page-header">
-              <div class="pm-page-copy">
-                <span class="kicker">Google Wallet-style controls</span>
-                <h2>Payment methods</h2>
-                <p>Add, view, and manage M-Pesa numbers saved in Monte Wallet.</p>
-              </div>
               <button class="btn btn-primary btn-pill" type="button" id="add-method-btn">
                 <svg class="icon"><use href="#icon-plus"></use></svg>
                 <span>Add payment method</span>
@@ -1976,9 +1971,7 @@
       <svg class="icon"><use href="#icon-close"></use></svg>
     </button>
 
-    <div class="receipt-paper" id="receipt-content">
-      <h2 id="receipt-title">Transaction receipt</h2>
-    </div>
+    <div id="receipt-content"></div>
 
     <div class="receipt-actions">
       <button class="btn btn-outline" type="button" id="download-receipt">
@@ -2166,7 +2159,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
-  <script src="./app.js?v=20261213c" defer></script>
+  <script src="./app.js?v=20261213d" defer></script>
 </body>
 </html>
 

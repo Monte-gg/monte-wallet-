@@ -1540,7 +1540,7 @@
     list.innerHTML = contacts.map((tx) => {
       const isTransfer = tx.type === "transfer";
       const label = tx.recipientName || tx.recipientEmail || tx.recipientPhone || tx.phone || "Recent recipient";
-      return `<button class="quick-send-contact" type="button" data-quick-send="${escapeHtml(tx.id)}"><span>${escapeHtml(isTransfer ? "Monte User" : "M-Pesa")}</span><strong>${escapeHtml(label)}</strong></button>`;
+      return `<button class="quick-send-contact" type="button" data-quick-send="${escapeHtml(tx.id)}"><span>${isTransfer ? "Monte User" : `${mpesaBadgeHtml("mpesa-badge-xs")} M-Pesa`}</span><strong>${escapeHtml(label)}</strong></button>`;
     }).join("");
   }
 
@@ -1713,7 +1713,7 @@
         <div><span>Service fee</span><strong>${escapeHtml(formatMoney(fee))}</strong></div>
         <div><span>Total ${tx.direction === "out" ? "deducted" : "charged"}</span><strong>${escapeHtml(formatMoney(total))}</strong></div>
         <div><span>Net amount</span><strong>${escapeHtml(formatMoney(net))}</strong></div>
-        <div><span>Payment method</span><strong>${escapeHtml(tx.method || "Monte Wallet")}</strong></div>
+        <div><span>Payment method</span><strong>${escapeHtml(tx.method || "Monte Wallet")}${isMpesaLabel(tx.method) ? mpesaBadgeHtml("mpesa-badge-xs") : ""}</strong></div>
         ${tx.phone || tx.recipientEmail ? `<div><span>Contact</span><strong>${escapeHtml(tx.phone || tx.recipientEmail)}</strong></div>` : ""}
         <div><span>Date &amp; time</span><strong>${escapeHtml(formatDateTime(tx.date))}</strong></div>
         ${tx.note ? `<div><span>Note</span><strong>${escapeHtml(tx.note)}</strong></div>` : ""}
@@ -2674,7 +2674,8 @@
         method: receipt.method,
         details,
         accountName: receipt.accountName || "",
-        note: receipt.note
+        note: receipt.note,
+        methodBadge: isMpesaLabel(receipt.method) ? mpesaBadgeHtml("mpesa-badge-sm") : ""
       })}
       <div class="receipt-public-actions">
         <button class="btn btn-dark btn-full" type="button" id="public-receipt-pdf">${icon("download")} Download PDF</button>
@@ -3468,14 +3469,17 @@
 
   function methodLogoSvg(type) {
     if (type === "mpesa") {
-      return `
-        <svg class="method-logo" viewBox="0 0 40 40" aria-hidden="true">
-          <rect width="40" height="40" rx="10" fill="#43B02A"/>
-          <path d="M9 28V12h4.2l4.8 9.2L22.8 12H27v16h-3.6v-9.6L19.4 26h-2.8l-4-7.6V28H9Z" fill="#fff"/>
-          <rect x="29" y="12" width="3.5" height="16" rx="1.75" fill="#E60000"/>
-        </svg>`;
+      return `<img class="method-logo mpesa-logo-img" src="assets/mpesa-logo.webp" alt="M-Pesa" />`;
     }
     return icon("wallet");
+  }
+
+  function mpesaBadgeHtml(size = "") {
+    return `<span class="mpesa-badge ${size}" aria-hidden="true"><img src="assets/mpesa-logo.webp" alt="M-Pesa" /></span>`;
+  }
+
+  function isMpesaLabel(value) {
+    return /m-?pesa/i.test(String(value || ""));
   }
 
   function maskMpesaLast4(detail = "") {
@@ -3663,8 +3667,8 @@
     const element = document.getElementById(elementId);
     const method = getDefaultMpesaMethod();
     if (element) {
-      element.textContent = method
-        ? `Using M-Pesa · ${method.name} (${method.detail})`
+      element.innerHTML = method
+        ? `${mpesaBadgeHtml("mpesa-badge-xs")} Using M-Pesa · ${escapeHtml(method.name)} (${escapeHtml(method.detail)})`
         : "Add an M-Pesa number in Payment methods to continue.";
     }
   }
@@ -6680,6 +6684,7 @@
     accountName = "",
     accountSub = "",
     note = "",
+    methodBadge = "",
     generatedAt = ""
   }) {
     const tone = receiptStatusTone(status);
@@ -6688,7 +6693,7 @@
       ["Description", title],
       ["Reference", reference],
       ["Date & Time", dateText],
-      ["Payment method", method],
+      ["Payment method", method, methodBadge],
       ...details,
       ...(accountName ? [["Account", accountSub ? `${accountName} · ${accountSub}` : accountName]] : []),
       ...(note ? [["Note", note]] : [])
@@ -6710,8 +6715,8 @@
         <div class="receipt-details">
           ${rows
             .map(
-              ([label, value]) => `
-            <div class="receipt-line"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
+              ([label, value, badge]) => `
+            <div class="receipt-line"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${badge || ""}</strong></div>`
             )
             .join("")}
         </div>
@@ -6766,7 +6771,8 @@
       ],
       accountName: state.user?.fullName || "Wallet holder",
       accountSub: state.user?.email || "",
-      note: receipt.note
+      note: receipt.note,
+      methodBadge: isMpesaLabel(receipt.method) ? mpesaBadgeHtml("mpesa-badge-sm") : ""
     });
 
     openDialog("receipt-dialog");

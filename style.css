@@ -6828,13 +6828,64 @@ button.chama-chip.is-selected {
 }
 
 .pm-method-logo {
-  width: 44px;
+  width: auto;
+  min-width: 50px;
   height: 44px;
-  border-radius: 12px;
+  padding: 6px 9px;
+  border-radius: 10px;
   flex: 0 0 auto;
   overflow: hidden;
   display: grid;
   place-items: center;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(13, 59, 46, 0.12);
+}
+
+.pm-method-logo .mpesa-logo-img {
+  width: auto;
+  height: 20px;
+  object-fit: contain;
+  display: block;
+}
+
+.mpesa-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(13, 59, 46, 0.14);
+  vertical-align: middle;
+}
+
+.mpesa-badge img {
+  display: block;
+  width: auto;
+  height: 20px;
+  object-fit: contain;
+}
+
+.mpesa-badge-sm {
+  padding: 5px 9px;
+}
+
+.mpesa-badge-sm img {
+  height: 18px;
+}
+
+.mpesa-badge-xs {
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+
+.mpesa-badge-xs img {
+  height: 14px;
+}
+
+.receipt-line .mpesa-badge {
+  margin-left: 6px;
+  vertical-align: -4px;
 }
 
 .pm-method-copy {

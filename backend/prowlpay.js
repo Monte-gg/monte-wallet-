@@ -46,7 +46,7 @@ export function getPublicProwlpayConfig() {
 export function calculateDepositBreakdown(rawWalletAmount) {
   const walletAmount = Math.round((Number(rawWalletAmount) + Number.EPSILON) * 100) / 100;
   if (!Number.isFinite(walletAmount) || !Number.isInteger(walletAmount) || walletAmount < MIN_MPESA_DEPOSIT_KES) {
-    const err = new Error(`Minimum M-Pesa deposit is KES ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KES amount.`);
+    const err = new Error(`Minimum M-Pesa deposit is KSH. ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KSH. amount.`);
     err.statusCode = 400;
     throw err;
   }
@@ -83,7 +83,7 @@ export async function initiateStkPush({ phone, amount, reference = "" }) {
 
   const roundedAmount = Math.ceil(Number(amount));
   if (!Number.isFinite(roundedAmount) || roundedAmount < 1) {
-    const err = new Error("STK Push amount must be at least KES 1.");
+    const err = new Error("STK Push amount must be at least KSH. 1.");
     err.statusCode = 400;
     throw err;
   }
@@ -220,7 +220,7 @@ export async function getProwlpayTransferFee(rawAmount) {
 
   const amount = Number(rawAmount);
   if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
-    const err = new Error(`Minimum withdrawal is KES ${MIN_MPESA_WITHDRAWAL_KES}.`);
+    const err = new Error(`Minimum withdrawal is KSH. ${MIN_MPESA_WITHDRAWAL_KES}.`);
     err.statusCode = 400;
     throw err;
   }

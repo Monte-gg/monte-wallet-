@@ -33,10 +33,10 @@
   };
 
   const CURRENCIES = {
-    KES: { rate: 1, label: "KES" },
-    USD: { rate: 0.0077, label: "USD" },
-    EUR: { rate: 0.0071, label: "EUR" },
-    GBP: { rate: 0.0061, label: "GBP" }
+    KES: { rate: 1, label: "KES", symbol: "KSH. " },
+    USD: { rate: 0.0077, label: "USD", symbol: "$" },
+    EUR: { rate: 0.0071, label: "EUR", symbol: "€" },
+    GBP: { rate: 0.0061, label: "GBP", symbol: "£" }
   };
 
   const METHOD_META = {
@@ -279,17 +279,15 @@
   }
 
   function formatMoney(amount, { reveal = false } = {}) {
-    if (state.privacyHidden && !reveal) return "KES ••••••";
     const currencyCode = state.user?.wallet?.currency || "KES";
     const currency = CURRENCIES[currencyCode] || CURRENCIES.KES;
+    if (state.privacyHidden && !reveal) return `${currency.symbol}••••••`;
     const converted = Number(amount || 0) * currency.rate;
-    return new Intl.NumberFormat("en-KE", {
-      style: "currency",
-      currency: currencyCode,
-      currencyDisplay: "code",
+    const formatted = new Intl.NumberFormat("en-KE", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     }).format(converted);
+    return `${currency.symbol}${formatted}`;
   }
 
   function animateBalanceDisplay(element, targetAmount) {
@@ -333,7 +331,7 @@
     }
     const rounded = round2(value);
     if (rounded < 0.01) {
-      return { error: "Enter at least KES 0.01." };
+      return { error: "Enter at least KSH. 0.01." };
     }
     return { value: rounded };
   }
@@ -1031,7 +1029,7 @@
     showApp();
     const toast = showToast(
       "Guest Dashboard",
-      "Explore freely! Create a free account anytime to start your real wallet at KES 0.00.",
+      "Explore freely! Create a free account anytime to start your real wallet at KSH. 0.00.",
       "info",
       1800
     );
@@ -1343,7 +1341,7 @@
     renderAvatar($("#top-avatar"), user);
     $("#side-user-name").textContent = user.fullName;
     $("#side-user-email").textContent = user.email;
-    $("#currency-chip").textContent = currency;
+    $("#currency-chip").textContent = (CURRENCIES[currency]?.symbol || currency).trim();
   }
 
   function renderLowBalance() {
@@ -1826,7 +1824,7 @@
       return;
     }
     if (!Number.isInteger(Number(bill.amount)) || Number(bill.amount) < 10) {
-      showToast("Minimum KES 10", "Automated bill pay needs a whole KES amount of at least 10.", "error");
+      showToast("Minimum KSH. 10", "Automated bill pay needs a whole KSH. amount of at least 10.", "error");
       return;
     }
     if (isWalletFrozen()) {
@@ -2168,7 +2166,7 @@
         <div class="chama-card-head">
           <div>
             <h3>${escapeHtml(chama.name)}</h3>
-            <p class="chama-card-sub">KES ${formatMoney(Number(chama.contributionAmount || 0)).replace(/[^\d.,]/g, "")} per person · ${CHAMA_FREQUENCY_LABELS[chama.frequency] || chama.frequency}${chama.autoPayout ? " · Auto-payout" : ""}</p>
+            <p class="chama-card-sub">KSH. ${formatMoney(Number(chama.contributionAmount || 0)).replace(/[^\d.,]/g, "")} per person · ${CHAMA_FREQUENCY_LABELS[chama.frequency] || chama.frequency}${chama.autoPayout ? " · Auto-payout" : ""}</p>
           </div>
           <span class="status-pill good">Round ${Math.max(1, Number(chama.current_round) || 1)}</span>
         </div>
@@ -2337,7 +2335,7 @@
       return;
     }
     if (amountResult.error || !Number.isInteger(amountResult.value) || amountResult.value < 10) {
-      setFormError("chama-error", "Contribution must be a whole KES amount of at least 10.");
+      setFormError("chama-error", "Contribution must be a whole KSH. amount of at least 10.");
       return;
     }
 
@@ -2408,7 +2406,7 @@
     const link = chamaInviteLink(chamaId);
     const amount = Number(chama.contributionAmount || chama.contribution_amount || 0);
     const text = encodeURIComponent(
-      `Join my Chama "${chama.name}" on Monte Wallet! Everyone contributes KES ${amount} via M-Pesa each round. Pay here: ${link}`
+      `Join my Chama "${chama.name}" on Monte Wallet! Everyone contributes KSH. ${amount} via M-Pesa each round. Pay here: ${link}`
     );
     window.open(`https://wa.me/?text=${text}`, "_blank", "noopener");
   }
@@ -2418,14 +2416,14 @@
     if (!chama) return;
     const pot = round2(Number(chama.pot_balance || 0));
     if (pot < 10) {
-      showToast("Pot too small", "The pot needs at least KES 10 before a payout can be sent.", "info");
+      showToast("Pot too small", "The pot needs at least KSH. 10 before a payout can be sent.", "info");
       return;
     }
     if (isWalletFrozen()) {
       showToast("Wallet frozen", "Unfreeze your wallet in Security settings to send payouts.", "error");
       return;
     }
-    if (!window.confirm(`Send KES ${pot.toFixed(2)} from the pot to the current turn member via M-Pesa?`)) return;
+    if (!window.confirm(`Send KSH. ${pot.toFixed(2)} from the pot to the current turn member via M-Pesa?`)) return;
 
     const response = await apiFetch(`/api/chamas/${encodeURIComponent(chamaId)}/payout`, {
       method: "POST",
@@ -3003,12 +3001,12 @@
     const limitSelect = $("#withdrawal-limit-select");
     const numericLimit = Number(limit);
     const preset = [2000, 5000, 15000].includes(numericLimit) ? String(numericLimit) : limit === null || limit === undefined ? "unlimited" : "custom";
-    const customOption = preset === "custom" ? `<option value="${numericLimit}">KES ${numericLimit.toLocaleString("en-KE")} per day</option>` : "";
-    limitSelect.innerHTML = `${customOption}<option value="2000">KES 2,000 per day</option><option value="5000">KES 5,000 per day</option><option value="15000">KES 15,000 per day</option><option value="unlimited">Unlimited</option>`;
+    const customOption = preset === "custom" ? `<option value="${numericLimit}">KSH. ${numericLimit.toLocaleString("en-KE")} per day</option>` : "";
+    limitSelect.innerHTML = `${customOption}<option value="2000">KSH. 2,000 per day</option><option value="5000">KSH. 5,000 per day</option><option value="15000">KSH. 15,000 per day</option><option value="unlimited">Unlimited</option>`;
     limitSelect.value = state.isGuest ? "5000" : preset === "custom" ? String(numericLimit) : preset;
     $("#withdrawal-limit-current").textContent = state.isGuest
-      ? "Current limit: KES 5,000 per day (preview)"
-      : `Current limit: ${Number.isFinite(Number(limit)) && Number(limit) > 0 ? `KES ${Number(limit).toLocaleString("en-KE")} per day` : "Unlimited"}`;
+      ? "Current limit: KSH. 5,000 per day (preview)"
+      : `Current limit: ${Number.isFinite(Number(limit)) && Number(limit) > 0 ? `KSH. ${Number(limit).toLocaleString("en-KE")} per day` : "Unlimited"}`;
     limitSelect.disabled = state.isGuest;
 
     const frozen = !state.isGuest && securityMeta().frozen === true;
@@ -3375,7 +3373,7 @@
       return;
     }
     adoptSecurityUser(data.user, data.security);
-    showToast("Withdrawal limit saved", data.security?.withdrawalLimitKes ? `Daily cap set to KES ${Number(data.security.withdrawalLimitKes).toLocaleString("en-KE")}.` : "Daily withdrawal limit removed.", "success");
+    showToast("Withdrawal limit saved", data.security?.withdrawalLimitKes ? `Daily cap set to KSH. ${Number(data.security.withdrawalLimitKes).toLocaleString("en-KE")}.` : "Daily withdrawal limit removed.", "success");
   }
 
   async function toggleWalletFreeze() {
@@ -3519,7 +3517,7 @@
     if (!methods.length) {
       container.innerHTML = emptyState(
         "No M-Pesa number saved yet",
-        "Add a Kenyan Safaricom M-Pesa number to enable live ProwlPay STK Push deposits and B2C withdrawals (min KES 10).",
+        "Add a Kenyan Safaricom M-Pesa number to enable live ProwlPay STK Push deposits and B2C withdrawals (min KSH. 10).",
         "credit-card",
         `<button class="btn btn-primary btn-pill btn-small" type="button" data-open-dialog="method">${icon("plus")} Add payment method</button>`
       );
@@ -3704,16 +3702,16 @@
 
     if (Number.isFinite(raw) && raw >= minKes) {
       const { walletAmount, serviceFee, totalStkAmount } = computeMpesaBreakdown(raw);
-      if (creditEl) creditEl.textContent = `KES ${walletAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      if (feeEl) feeEl.textContent = `KES ${serviceFee.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      if (totalEl) totalEl.textContent = `KES ${totalStkAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      if (noteEl) noteEl.textContent = `KES ${walletAmount.toLocaleString("en-KE")} to your wallet + KES ${serviceFee.toLocaleString("en-KE")} service fee = KES ${totalStkAmount.toLocaleString("en-KE")} M-Pesa prompt.`;
-      if (submit) submit.textContent = `Pay KES ${totalStkAmount.toLocaleString("en-KE")} with M-Pesa`;
+      if (creditEl) creditEl.textContent = `KSH. ${walletAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (feeEl) feeEl.textContent = `KSH. ${serviceFee.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (totalEl) totalEl.textContent = `KSH. ${totalStkAmount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (noteEl) noteEl.textContent = `KSH. ${walletAmount.toLocaleString("en-KE")} to your wallet + KSH. ${serviceFee.toLocaleString("en-KE")} service fee = KSH. ${totalStkAmount.toLocaleString("en-KE")} M-Pesa prompt.`;
+      if (submit) submit.textContent = `Pay KSH. ${totalStkAmount.toLocaleString("en-KE")} with M-Pesa`;
     } else {
-      if (creditEl) creditEl.textContent = "KES 0.00";
-      if (feeEl) feeEl.textContent = "KES 0.00";
-      if (totalEl) totalEl.textContent = "KES 0.00";
-      if (noteEl) noteEl.textContent = `Minimum M-Pesa deposit is KES ${minKes}. Enter an amount to see your exact breakdown.`;
+      if (creditEl) creditEl.textContent = "KSH. 0.00";
+      if (feeEl) feeEl.textContent = "KSH. 0.00";
+      if (totalEl) totalEl.textContent = "KSH. 0.00";
+      if (noteEl) noteEl.textContent = `Minimum M-Pesa deposit is KSH. ${minKes}. Enter an amount to see your exact breakdown.`;
       if (submit) submit.textContent = "Pay with M-Pesa";
     }
 
@@ -3781,7 +3779,7 @@
     const amount = Number(rawAmount);
     preview.hidden = false;
     if (!Number.isInteger(amount) || amount < 10) {
-      preview.textContent = "Minimum withdrawal is KES 10. Enter a whole KES amount to see your withdrawal fee.";
+      preview.textContent = "Minimum withdrawal is KSH. 10. Enter a whole KSH. amount to see your withdrawal fee.";
       return;
     }
 
@@ -3855,7 +3853,7 @@
     clearFormError("request-money-error");
     const amount = $("#request-money-amount").value.trim();
     if (amount && (!Number.isInteger(Number(amount)) || Number(amount) < 10)) {
-      setFormError("request-money-error", "Enter a whole KES amount of at least 10, or leave it blank.");
+      setFormError("request-money-error", "Enter a whole KSH. amount of at least 10, or leave it blank.");
       return;
     }
     const url = buildRequestMoneyLink();
@@ -3885,7 +3883,7 @@
     const fee = $("#payment-link-fee");
     if (!fee) return;
     if (!Number.isInteger(amount) || amount < 10) {
-      fee.textContent = "Minimum deposit request is KES 10. The M-Pesa service fee is added to the amount.";
+      fee.textContent = "Minimum deposit request is KSH. 10. The M-Pesa service fee is added to the amount.";
       return;
     }
     const breakdown = computeMpesaBreakdown(amount);
@@ -3897,7 +3895,7 @@
     clearFormError("payment-link-error");
     const amount = Number($("#payment-link-amount").value);
     if (!Number.isInteger(amount) || amount < 10) {
-      setFormError("payment-link-error", "Minimum deposit request is KES 10. Enter a whole KES amount.");
+      setFormError("payment-link-error", "Minimum deposit request is KSH. 10. Enter a whole KSH. amount.");
       return;
     }
     const submit = $("#payment-link-submit");
@@ -4683,7 +4681,7 @@
     $("#auth-subtitle").textContent = isGooglePending
       ? "Choose your 4-digit PIN, phone number and country to finish setup."
       : isSignup
-      ? "Sign up with Google or email. Your wallet starts cleanly at KES 0.00."
+      ? "Sign up with Google or email. Your wallet starts cleanly at KSH. 0.00."
       : "Log in with your email or phone number and 4-digit PIN.";
     $("#auth-submit").textContent = isSignup ? "Create my wallet" : "Log in";
     $("#auth-pin-hint").textContent = isSignup
@@ -5405,12 +5403,12 @@
       const minKes = state.prowlpay.minDepositKes || 10;
       if (amount < minKes) {
         resetDepositUi();
-        setFormError("deposit-error", `Minimum M-Pesa deposit is KES ${minKes}.`);
+        setFormError("deposit-error", `Minimum M-Pesa deposit is KSH. ${minKes}.`);
         return;
       }
       if (!Number.isInteger(amount)) {
         resetDepositUi();
-        setFormError("deposit-error", "Enter a whole KES amount for an M-Pesa deposit.");
+        setFormError("deposit-error", "Enter a whole KSH. amount for an M-Pesa deposit.");
         return;
       }
 
@@ -5455,9 +5453,9 @@
       submit.textContent = "Waiting for M-Pesa PIN...";
       if (statusTitle) statusTitle.textContent = "Check your phone and enter your M-Pesa PIN";
       if (statusText) {
-        statusText.textContent = `M-Pesa prompt for KES ${Number(totalCharged).toLocaleString(
+        statusText.textContent = `M-Pesa prompt for KSH. ${Number(totalCharged).toLocaleString(
           "en-KE"
-        )} sent to ${method.detail} (Wallet credit: KES ${Number(walletCredit).toLocaleString("en-KE")}).`;
+        )} sent to ${method.detail} (Wallet credit: KSH. ${Number(walletCredit).toLocaleString("en-KE")}).`;
       }
 
       let attempts = 0;
@@ -5533,7 +5531,7 @@
     const amount = Number($("#transfer-amount").value);
     const pin = $("#transfer-pin").value.trim();
     if (!recipientIdentifier) return setFormError("transfer-error", "Enter the recipient email or phone number.");
-    if (!Number.isInteger(amount) || amount < 10) return setFormError("transfer-error", "Minimum Monte transfer is KES 10.");
+    if (!Number.isInteger(amount) || amount < 10) return setFormError("transfer-error", "Minimum Monte transfer is KSH. 10.");
     if (!isPin(pin)) return setFormError("transfer-error", "Enter your 4-digit transaction PIN.");
     const submit = $("#transfer-submit");
     submit.disabled = true;
@@ -5600,7 +5598,7 @@
 
     const amount = amountResult.value;
     if (!Number.isInteger(amount) || amount < 10) {
-      setFormError("withdraw-error", "Minimum withdrawal is KES 10. Enter a whole KES amount.");
+      setFormError("withdraw-error", "Minimum withdrawal is KSH. 10. Enter a whole KSH. amount.");
       return;
     }
 
@@ -5899,7 +5897,7 @@
           return;
         }
         if (!Number.isInteger(amountResult.value) || amountResult.value < 10) {
-          setFormError("bill-error", "Auto-Pay via ProwlPay B2C needs a whole KES amount of at least 10.");
+          setFormError("bill-error", "Auto-Pay via ProwlPay B2C needs a whole KSH. amount of at least 10.");
           return;
         }
       }
@@ -7201,12 +7199,12 @@
         `BT /F1 10 Tf 0.35 0.45 0.41 rg 48 686 Td (${sanitizePdfText(user.email || "")}) Tj ET`];
       if (pageIndex === 0) {
         ops.push("0.95 0.97 0.96 rg 48 616 499 52 re f", "0.82 0.88 0.85 RG 1 w 48 616 499 52 re S",
-          `BT /F2 10 Tf 0.07 0.14 0.12 rg 62 646 Td (TOTAL IN: KES ${totalIn.toFixed(2)}) Tj ET`,
-          `BT /F2 10 Tf 0.07 0.14 0.12 rg 230 646 Td (TOTAL OUT: KES ${totalOut.toFixed(2)}) Tj ET`,
-          `BT /F2 10 Tf 0.07 0.14 0.12 rg 395 646 Td (SAVED: KES ${totalSaved.toFixed(2)}) Tj ET`);
+          `BT /F2 10 Tf 0.07 0.14 0.12 rg 62 646 Td (TOTAL IN: KSH. ${totalIn.toFixed(2)}) Tj ET`,
+          `BT /F2 10 Tf 0.07 0.14 0.12 rg 230 646 Td (TOTAL OUT: KSH. ${totalOut.toFixed(2)}) Tj ET`,
+          `BT /F2 10 Tf 0.07 0.14 0.12 rg 395 646 Td (SAVED: KSH. ${totalSaved.toFixed(2)}) Tj ET`);
       }
       let y = pageIndex === 0 ? 588 : 650;
-      ops.push(`BT /F2 9 Tf 0.35 0.45 0.41 rg 48 ${y} Td (DATE / REFERENCE) Tj ET`, `BT /F2 9 Tf 0.35 0.45 0.41 rg 280 ${y} Td (DETAIL) Tj ET`, `BT /F2 9 Tf 0.35 0.45 0.41 rg 500 ${y} Td (KES) Tj ET`);
+      ops.push(`BT /F2 9 Tf 0.35 0.45 0.41 rg 48 ${y} Td (DATE / REFERENCE) Tj ET`, `BT /F2 9 Tf 0.35 0.45 0.41 rg 280 ${y} Td (DETAIL) Tj ET`, `BT /F2 9 Tf 0.35 0.45 0.41 rg 500 ${y} Td (KSH.) Tj ET`);
       y -= 22;
       for (const tx of rows) {
         const signed = tx.direction === "in" ? "+" : tx.direction === "out" ? "-" : "";
@@ -7244,7 +7242,7 @@
     if (!state.user) { showToast("CSV unavailable", "Open a wallet to export activity.", "info"); return; }
     const rows = state.activityResults || [];
     if (!rows.length) { showToast("No matching activity", "Adjust the month, filter, or search before exporting.", "info"); return; }
-    const columns = ["Date", "Title", "Type", "Direction", "Amount (KES)", "Fee (KES)", "Status", "Reference", "Method", "Phone", "Email", "Note"];
+    const columns = ["Date", "Title", "Type", "Direction", "Amount (KSH.)", "Fee (KSH.)", "Status", "Reference", "Method", "Phone", "Email", "Note"];
     const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
     const lines = [columns, ...rows.map((tx) => [tx.date, tx.title, TYPE_LABELS[tx.type] || tx.type, tx.direction, Number(tx.amount || 0).toFixed(2), Number(tx.serviceFee || 0).toFixed(2), tx.status, tx.reference, tx.method, tx.phone, tx.recipientEmail || tx.senderEmail || "", tx.note])];
     try {

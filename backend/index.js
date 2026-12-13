@@ -896,7 +896,7 @@ function securityPayoutBlock(user, amount) {
       return {
         status: 429,
         code: "DAILY_LIMIT",
-        error: `Daily M-Pesa withdrawal limit of KES ${security.withdrawalLimitKes.toLocaleString("en-KE")} reached (KES ${dailyWithdrawalTotalKes(user).toLocaleString("en-KE")} already sent today).`
+        error: `Daily M-Pesa withdrawal limit of KSH. ${security.withdrawalLimitKes.toLocaleString("en-KE")} reached (KSH. ${dailyWithdrawalTotalKes(user).toLocaleString("en-KE")} already sent today).`
       };
     }
   }
@@ -1040,7 +1040,7 @@ app.post("/api/security/withdrawal-limit", requireWalletAuth, async (req, res) =
         ? null
         : Math.floor(Number(raw));
     if (limit !== null && (!Number.isFinite(limit) || limit < 10 || limit > 1_000_000)) {
-      return res.status(400).json({ ok: false, error: "Choose a limit of at least KES 10 or Unlimited." });
+      return res.status(400).json({ ok: false, error: "Choose a limit of at least KSH. 10 or Unlimited." });
     }
     const saved = await saveSecurityMeta(user, { withdrawalLimitKes: limit });
     return res.json({ ok: true, user: saved, security: normalizeSecurityMeta(getSecurityMeta(saved.wallet)) });
@@ -1313,7 +1313,7 @@ app.post("/api/wallet/transfer", requireWalletAuth, async (req, res) => {
     const note = String(req.body?.note || "").trim().slice(0, 120);
     const transferRequestId = String(req.body?.requestId || "").trim();
     if (!recipientIdentifier) return res.status(400).json({ ok: false, error: "Enter the recipient email or phone number." });
-    if (!Number.isInteger(amount) || amount < 10) return res.status(400).json({ ok: false, error: "Minimum Monte transfer is KES 10. Enter a whole KES amount." });
+    if (!Number.isInteger(amount) || amount < 10) return res.status(400).json({ ok: false, error: "Minimum Monte transfer is KSH. 10. Enter a whole KSH. amount." });
     let outcome;
     await withWithdrawalLock(email, async () => {
       const sender = await getUserByEmail(email);
@@ -1780,7 +1780,7 @@ async function finalizeDepositCredit(deposit, { mpesaReceipt = "" } = {}) {
     const feeKes = Math.round((Number(latestDeposit.service_fee || 0) + Number.EPSILON) * 100) / 100;
     const chargedKes = Math.round((Number(latestDeposit.total_charged || creditKes) + Number.EPSILON) * 100) / 100;
     const receiptRef = mpesaReceipt || ref;
-    const feeNote = `M-Pesa STK Push · Credited KES ${creditKes.toLocaleString("en-KE")} (Service fee KES ${feeKes.toLocaleString("en-KE")}, Total paid KES ${chargedKes.toLocaleString("en-KE")})`;
+    const feeNote = `M-Pesa STK Push · Credited KSH. ${creditKes.toLocaleString("en-KE")} (Service fee KSH. ${feeKes.toLocaleString("en-KE")}, Total paid KSH. ${chargedKes.toLocaleString("en-KE")})`;
 
     const transaction = {
       id: `tx_${crypto.randomUUID()}`,
@@ -1838,7 +1838,7 @@ async function applyDepositAutoSave(user, depositTransaction, reference) {
   const savedKes = Math.floor(Number(depositTransaction.amount || 0) * percent / 100);
   if (savedKes < 1) return user;
   const updatedTransactions = (wallet.transactions || []).map((tx) => tx.id === depositTransaction.id
-    ? { ...tx, autoSavePercent: percent, autoSaveAmount: savedKes, note: `${tx.note || ""}${tx.note ? " · " : ""}Auto-Save ${percent}%: KES ${savedKes} locked to savings; KES ${Number(tx.amount || 0) - savedKes} remains available.` }
+    ? { ...tx, autoSavePercent: percent, autoSaveAmount: savedKes, note: `${tx.note || ""}${tx.note ? " · " : ""}Auto-Save ${percent}%: KSH. ${savedKes} locked to savings; KSH. ${Number(tx.amount || 0) - savedKes} remains available.` }
     : tx);
   const goals = Array.isArray(wallet.goals) ? [...wallet.goals] : [];
   let goal = goals[0];
@@ -1884,7 +1884,7 @@ async function applyDepositRoundUp(user, depositTransaction, reference) {
     id: `tx_${crypto.randomUUID()}`, reference: `MW-ROUNDUP-${reference}`,
     type: "savings", direction: "internal", title: `Round-Up · ${goal.name || "Savings goal"}`,
     amount: roundUpKes, method: "Monte Wallet", category: "Round-Up Auto-Save",
-    note: `Rounded deposit ${reference} up to the nearest KES ${step}.`,
+    note: `Rounded deposit ${reference} up to the nearest KSH. ${step}.`,
     roundUpDepositReference: reference, status: "Completed", date: new Date().toISOString()
   };
   const updated = await syncWalletUser({
@@ -1985,7 +1985,7 @@ app.get("/api/prowlpay/config", (_req, res) => {
 app.post("/api/prowlpay/deposit-links", requireWalletAuth, async (req, res) => {
   const amount = Number(req.body?.amount);
   if (!Number.isInteger(amount) || amount < MIN_MPESA_DEPOSIT_KES) {
-    return res.status(400).json({ ok: false, error: `Minimum deposit request is KES ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KES amount.` });
+    return res.status(400).json({ ok: false, error: `Minimum deposit request is KSH. ${MIN_MPESA_DEPOSIT_KES}. Enter a whole KSH. amount.` });
   }
   try {
     const user = await getUserByEmail(normalizeEmail(req.walletAuth.email));
@@ -2113,7 +2113,7 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
     if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
       return res.status(400).json({
         ok: false,
-        error: `Minimum withdrawal is KES ${MIN_MPESA_WITHDRAWAL_KES}. Enter a whole KES amount.`
+        error: `Minimum withdrawal is KSH. ${MIN_MPESA_WITHDRAWAL_KES}. Enter a whole KSH. amount.`
       });
     }
 
@@ -2218,7 +2218,7 @@ app.post("/api/prowlpay/withdraw", requireWalletAuth, withdrawLimiter, async (re
       if (reservation?.error === "insufficient_balance") {
         return res.status(409).json({
           ok: false,
-          error: `Insufficient balance. You need KES ${feeQuote.total.toFixed(2)}${feeQuote.fee ? " including the ProwlPay fee" : ""}.`,
+          error: `Insufficient balance. You need KSH. ${feeQuote.total.toFixed(2)}${feeQuote.fee ? " including the ProwlPay fee" : ""}.`,
           balance: Number(reservation.balance || 0)
         });
       }
@@ -2380,7 +2380,7 @@ app.post("/api/bills/pay", requireWalletAuth, withdrawLimiter, async (req, res) 
     if (!Number.isInteger(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
       return res.status(400).json({
         ok: false,
-        error: `Automated bill pay requires a whole KES amount of at least ${MIN_MPESA_WITHDRAWAL_KES}.`
+        error: `Automated bill pay requires a whole KSH. amount of at least ${MIN_MPESA_WITHDRAWAL_KES}.`
       });
     }
 
@@ -2440,7 +2440,7 @@ app.post("/api/bills/pay", requireWalletAuth, withdrawLimiter, async (req, res) 
         return {
           httpStatus: 409,
           ok: false,
-          error: `Insufficient bills budget. This payment needs KES ${total.toFixed(2)} (bill KES ${amount.toFixed(2)} + ProwlPay fee KES ${fee.toFixed(2)}); your bills budget has KES ${budget.toFixed(2)}.`,
+          error: `Insufficient bills budget. This payment needs KSH. ${total.toFixed(2)} (bill KSH. ${amount.toFixed(2)} + ProwlPay fee KSH. ${fee.toFixed(2)}); your bills budget has KSH. ${budget.toFixed(2)}.`,
           billsBudget: budget,
           required: total
         };
@@ -2688,7 +2688,7 @@ async function payoutChamaPot(chama, { auto = false } = {}) {
     throw err;
   }
   if (!Number.isFinite(amount) || amount < MIN_MPESA_WITHDRAWAL_KES) {
-    const err = new Error(`The Chama pot needs at least KES ${MIN_MPESA_WITHDRAWAL_KES} to pay out.`);
+    const err = new Error(`The Chama pot needs at least KSH. ${MIN_MPESA_WITHDRAWAL_KES} to pay out.`);
     err.statusCode = 400;
     throw err;
   }
@@ -2785,7 +2785,7 @@ app.post("/api/chamas", requireWalletAuth, async (req, res) => {
     }
     const contributionAmount = Math.round(Number(req.body?.contributionAmount));
     if (!Number.isInteger(contributionAmount) || contributionAmount < MIN_MPESA_DEPOSIT_KES) {
-      return res.status(400).json({ ok: false, error: `Contribution amount must be a whole KES amount of at least ${MIN_MPESA_DEPOSIT_KES}.` });
+      return res.status(400).json({ ok: false, error: `Contribution amount must be a whole KSH. amount of at least ${MIN_MPESA_DEPOSIT_KES}.` });
     }
     const frequency = String(req.body?.frequency || "monthly").trim().toLowerCase();
     if (!CHAMA_FREQUENCIES.has(frequency)) {
@@ -3345,7 +3345,7 @@ app.post("/api/wallet/deposit/stk-push", stkLimiter, async (req, res) => {
 
     const amount = Number(req.body?.amount);
     if (!Number.isFinite(amount) || amount < 1) {
-      return res.status(400).json({ ok: false, error: "Deposit amount must be at least KES 1." });
+      return res.status(400).json({ ok: false, error: "Deposit amount must be at least KSH. 1." });
     }
 
     const result = await initiateStkPush({ phone: normalizedPhone, amount });

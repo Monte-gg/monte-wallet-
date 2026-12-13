@@ -15,7 +15,7 @@
   }
 
   function money(value) {
-    return `KES ${Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `KSH. ${Number(value).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
   async function api(path, options = {}) {

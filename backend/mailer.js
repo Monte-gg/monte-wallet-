@@ -165,7 +165,7 @@ export async function sendWelcomeEmail({ email, name = "there" }) {
     eyebrow: "WELCOME TO MONTE WALLET",
     heading: `Your wallet is ready, ${safeName}!`,
     bodyHtml: `
-      <p style="margin:0 0 12px;">Your email has been verified and your Monte Wallet account is now active starting cleanly at <strong>KES 0.00</strong>.</p>
+      <p style="margin:0 0 12px;">Your email has been verified and your Monte Wallet account is now active starting cleanly at <strong>KSH. 0.00</strong>.</p>
       <ul style="margin:0 0 12px;padding-left:20px;color:#334c43;">
         <li style="margin-bottom:6px;">Connect your M-Pesa number for live deposits and withdrawals.</li>
         <li style="margin-bottom:6px;">Automate recurring bills from a dedicated bills budget.</li>
@@ -261,10 +261,10 @@ export async function sendWithdrawalAlertEmail({ email, name = "there", amount, 
   const safeName = escapeHtml(name || "there");
   const safeTime = escapeHtml(new Date(timestamp).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }));
   const html = renderWalletEmail({
-    preheader: `M-Pesa withdrawal of KES ${Number(amount || 0).toFixed(2)} completed.`,
+    preheader: `M-Pesa withdrawal of KSH. ${Number(amount || 0).toFixed(2)} completed.`,
     eyebrow: "WITHDRAWAL ALERT",
     heading: `Withdrawal completed, ${safeName}`,
-    bodyHtml: `<p style="margin:0 0 10px;">KES <strong>${Number(amount || 0).toFixed(2)}</strong> was sent to M-Pesa number <strong>${escapeHtml(phone || "")}</strong>. Service fee: KES ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
+    bodyHtml: `<p style="margin:0 0 10px;">KSH. <strong>${Number(amount || 0).toFixed(2)}</strong> was sent to M-Pesa number <strong>${escapeHtml(phone || "")}</strong>. Service fee: KSH. ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
   });
   return sendEmail({ to: email, toName: name, subject: "Monte Wallet — M-Pesa withdrawal completed", html });
 }
@@ -273,10 +273,10 @@ export async function sendDepositConfirmationEmail({ email, name = "there", amou
   const safeName = escapeHtml(name || "there");
   const safeTime = escapeHtml(new Date(timestamp).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" }));
   const html = renderWalletEmail({
-    preheader: `Your M-Pesa deposit of KES ${Number(amount || 0).toFixed(2)} is in your Monte Wallet.`,
+    preheader: `Your M-Pesa deposit of KSH. ${Number(amount || 0).toFixed(2)} is in your Monte Wallet.`,
     eyebrow: "DEPOSIT CONFIRMED",
     heading: `Money added, ${safeName}`,
-    bodyHtml: `<p style="margin:0 0 10px;">KES <strong>${Number(amount || 0).toFixed(2)}</strong> was credited to your wallet. M-Pesa service fee: KES ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
+    bodyHtml: `<p style="margin:0 0 10px;">KSH. <strong>${Number(amount || 0).toFixed(2)}</strong> was credited to your wallet. M-Pesa service fee: KSH. ${Number(fee || 0).toFixed(2)}.</p><p style="margin:0;">Reference: <strong>${escapeHtml(reference || "")}</strong><br />Time: ${safeTime} (EAT)</p>`
   });
   return sendEmail({ to: email, toName: name, subject: "Monte Wallet — M-Pesa deposit confirmed", html });
 }
@@ -289,7 +289,7 @@ export async function sendBillReminderEmail({ email, name = "there", billName, a
     preheader: `${safeBill} ${dueText}.`,
     eyebrow: "BILL REMINDER",
     heading: `Upcoming bill, ${safeName}`,
-    bodyHtml: `<p style="margin:0;">${safeBill} ${dueText}. Planned amount: <strong>KES ${Number(amount || 0).toFixed(2)}</strong>. Check that your Bills Budget has enough funds.</p>`
+    bodyHtml: `<p style="margin:0;">${safeBill} ${dueText}. Planned amount: <strong>KSH. ${Number(amount || 0).toFixed(2)}</strong>. Check that your Bills Budget has enough funds.</p>`
   });
   return sendEmail({ to: email, toName: name, subject: `Monte Wallet — ${safeBill} ${dueText}`, html });
 }

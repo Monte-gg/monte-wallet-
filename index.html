@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261213a" />
+  <link rel="stylesheet" href="./style.css?v=20261213b" />
 </head>
 <body>
 
@@ -1843,6 +1843,21 @@
   </div>
 
   <!-- =========================================================
+       8d. PUBLIC RECEIPT VIEW (?receipt=<ref>)
+       ========================================================= -->
+  <div id="receipt-public" class="receipt-public" hidden>
+    <main class="receipt-public-card" id="receipt-public-card">
+      <div class="chama-public-brand">
+        <img src="logo-icon.png" alt="Monte Wallet" />
+        <span>Monte Wallet · Receipt</span>
+      </div>
+      <div id="receipt-public-body">
+        <p class="chama-public-loading">Loading receipt…</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- =========================================================
        9. SAVINGS GOAL DIALOG
        ========================================================= -->
   <dialog class="dialog" id="goal-dialog" aria-labelledby="goal-title">
@@ -1956,7 +1971,7 @@
   <!-- =========================================================
        12. RECEIPT DIALOG
        ========================================================= -->
-  <dialog class="dialog receipt-dialog" id="receipt-dialog" aria-labelledby="receipt-title">
+  <dialog class="dialog receipt-dialog" id="receipt-dialog" aria-label="Transaction receipt">
     <button class="dialog-close receipt-close" type="button" data-close-dialog aria-label="Close">
       <svg class="icon"><use href="#icon-close"></use></svg>
     </button>
@@ -2151,7 +2166,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script src="countries.js" defer></script>
-  <script src="./app.js?v=20261213a" defer></script>
+  <script src="./app.js?v=20261213b" defer></script>
 </body>
 </html>
 

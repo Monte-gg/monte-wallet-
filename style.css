@@ -3395,7 +3395,7 @@ input[type="number"]::-webkit-inner-spin-button {
 
 /* ---------- 21. Receipt ---------- */
 .receipt-dialog {
-  width: min(440px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   padding: 26px;
 }
 
@@ -3404,120 +3404,226 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .receipt-paper {
-  position: relative;
-  padding: 27px 22px;
-  border: 1px dashed #d9d7cc;
-  border-radius: 15px;
-  background:
-    linear-gradient(90deg, transparent 0 18px, #f5f3ed 18px 19px, transparent 19px),
-    #fcfbf8;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--white);
+  box-shadow: 0 14px 34px rgba(13, 59, 46, 0.10);
 }
 
-.receipt-paper::before {
-  content: "MONTE WALLET";
-  display: block;
-  margin-bottom: 22px;
-  color: var(--forest);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.17em;
-  text-align: center;
-}
-
-.receipt-paper h2 {
-  margin-bottom: 16px;
-  font-size: 18px;
-  font-weight: 800;
-  text-align: center;
-}
-
-.receipt-status {
+.receipt-head {
   display: flex;
-  justify-content: center;
-  margin-bottom: 19px;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, var(--forest) 0%, var(--forest-2) 100%);
 }
 
-.receipt-status span {
+.receipt-logo {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 11px;
+  object-fit: cover;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.receipt-head-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.receipt-head-text strong {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.receipt-head-text span {
+  color: rgba(201, 242, 108, 0.85);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.receipt-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: var(--green-soft);
-  color: var(--green);
-  font-size: 8px;
+  flex: 0 0 auto;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
-.receipt-status .icon {
-  width: 11px;
-  height: 11px;
+.receipt-badge .icon {
+  width: 12px;
+  height: 12px;
 }
 
-.receipt-amount {
-  padding: 17px 0;
-  border-block: 1px dashed #dddacf;
+.receipt-badge.is-completed {
+  background: var(--lime);
+  color: var(--forest);
+}
+
+.receipt-badge.is-pending {
+  background: #fdf0d3;
+  color: #9a6b12;
+}
+
+.receipt-badge.is-failed {
+  background: #fde8e6;
+  color: #b3261e;
+}
+
+.receipt-hero {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 20px 20px;
+  border-bottom: 1px solid var(--line);
   text-align: center;
 }
 
-.receipt-amount p {
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 700;
+.receipt-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.receipt-amount strong {
-  display: block;
-  margin-top: 3px;
-  font-size: 29px;
+.receipt-hero-amount {
+  font-size: 32px;
   font-weight: 800;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+
+.receipt-hero-amount.is-negative {
+  color: #b3261e;
 }
 
 .receipt-details {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 17px;
+  padding: 6px 20px 10px;
 }
 
 .receipt-line {
   display: flex;
   justify-content: space-between;
-  gap: 20px;
-  font-size: 9px;
+  align-items: baseline;
+  gap: 18px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.receipt-line:last-child {
+  border-bottom: 0;
 }
 
 .receipt-line span {
+  flex: 0 0 auto;
   color: var(--muted);
+  font-weight: 600;
 }
 
 .receipt-line strong {
-  max-width: 230px;
+  min-width: 0;
   color: var(--ink-soft);
   font-weight: 700;
   text-align: right;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .receipt-footer {
-  margin-top: 19px;
-  padding-top: 14px;
-  border-top: 1px dashed #dddacf;
+  margin: 0;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
   color: var(--muted-2);
-  font-size: 8px;
+  font-size: 10.5px;
   line-height: 1.6;
   text-align: center;
 }
 
 .receipt-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-top: 14px;
+}
+
+.receipt-actions .btn {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.receipt-public {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 48px 20px;
+  background:
+    radial-gradient(900px 480px at 15% -10%, rgba(201, 242, 108, 0.16), transparent 60%),
+    radial-gradient(800px 420px at 100% 0%, rgba(24, 131, 92, 0.18), transparent 55%),
+    var(--forest);
+}
+
+.receipt-public-card {
+  width: min(520px, 100%);
+  display: grid;
+  gap: 18px;
+}
+
+.receipt-public-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.receipt-public-actions .btn {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.receipt-public .chama-public-brand {
+  margin-bottom: 0;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.receipt-public .chama-public-loading,
+.receipt-public .chama-public-error h2 {
+  color: #fff;
+}
+
+.receipt-public .chama-public-error p {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+@media (max-width: 560px) {
+  .receipt-public-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .receipt-public-actions .btn {
+    white-space: normal;
+  }
 }
 
 /* ---------- 22. Toasts ---------- */
@@ -4193,10 +4299,6 @@ input[type="number"]::-webkit-inner-spin-button {
     padding: 18px;
   }
 
-  .receipt-paper {
-    padding: 23px 17px;
-  }
-
   .dialog-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -4777,18 +4879,31 @@ html[data-theme="dark"] .dialog-close {
 html[data-theme="dark"] .receipt-paper {
   background: #101d18;
   border-color: var(--line-strong);
-  color: var(--ink);
 }
 
 html[data-theme="dark"] .receipt-line span,
-html[data-theme="dark"] .receipt-footer,
-html[data-theme="dark"] .receipt-amount p {
+html[data-theme="dark"] .receipt-footer {
   color: var(--muted);
 }
 
 html[data-theme="dark"] .receipt-line strong,
-html[data-theme="dark"] .receipt-amount strong {
+html[data-theme="dark"] .receipt-hero-amount {
   color: var(--ink);
+}
+
+html[data-theme="dark"] .receipt-footer {
+  background: #0c1712;
+  border-top-color: var(--line-strong);
+}
+
+html[data-theme="dark"] .receipt-badge.is-pending {
+  background: #3a2f14;
+  color: #e8c46a;
+}
+
+html[data-theme="dark"] .receipt-badge.is-failed {
+  background: #3d1d1a;
+  color: #f0a49e;
 }
 
 html[data-theme="dark"] .toast {
@@ -5240,7 +5355,7 @@ html[data-theme="dark"] .mpesa-fee-card {
     background: #fff;
   }
 
-  body > *:not(#receipt-dialog) {
+  body > *:not(#receipt-dialog):not(#receipt-public) {
     display: none !important;
   }
 
@@ -5271,11 +5386,30 @@ html[data-theme="dark"] .mpesa-fee-card {
 
   .receipt-paper {
     border: 0;
+    box-shadow: none;
+  }
+
+  #receipt-public {
+    position: static;
+    display: block !important;
+    min-height: 0;
+    padding: 0;
     background: #fff;
   }
 
-  .receipt-paper::before {
-    margin-bottom: 26px;
+  #receipt-public[hidden] {
+    display: none !important;
+  }
+
+  .receipt-public-card {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .receipt-public-actions,
+  .receipt-public .chama-public-brand {
+    display: none !important;
   }
 }
 

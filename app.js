@@ -1054,7 +1054,13 @@
   function init() {
     // Public Chama contribution links work without a wallet login.
     try {
-      const chamaParam = new URLSearchParams(window.location.search).get("chama");
+      const params = new URLSearchParams(window.location.search);
+      const receiptParam = params.get("receipt");
+      if (receiptParam) {
+        renderPublicReceiptPage(receiptParam);
+        return;
+      }
+      const chamaParam = params.get("chama");
       if (chamaParam) {
         renderPublicChama(chamaParam);
         return;
@@ -2596,6 +2602,91 @@
         $$("#chama-public-body [data-public-member]").forEach((el) => el.classList.toggle("is-selected", el === chip));
       });
     });
+  }
+
+  /* ---------- Public receipt page (?receipt=<ref>) ---------- */
+
+  let publicReceiptData = null;
+
+  function publicReceiptToTransaction(receipt) {
+    return {
+      type: receipt.type,
+      direction: receipt.direction,
+      amount: receipt.amount,
+      fee: receipt.fee,
+      netAmount: receipt.netAmount,
+      totalCharged: receipt.total,
+      title: receipt.description || receipt.typeLabel || "Transaction",
+      status: receipt.status,
+      reference: receipt.reference,
+      date: receipt.date,
+      method: receipt.method,
+      note: receipt.note,
+      autoSaved: receipt.autoSaved
+    };
+  }
+
+  async function renderPublicReceiptPage(receiptRef) {
+    const publicView = $("#receipt-public");
+    const body = $("#receipt-public-body");
+    if (!publicView || !body) return;
+    publicReceiptData = null;
+    $("#guest-app").hidden = true;
+    $("#app-shell").hidden = true;
+    $("#chama-public")?.setAttribute("hidden", "");
+    publicView.hidden = false;
+    document.body.classList.add("is-public-receipt");
+    document.title = "Receipt — Monte Wallet";
+    body.innerHTML = `<p class="chama-public-loading">Loading receipt…</p>`;
+
+    const openWalletLink = `<a class="btn btn-primary btn-full" href="${escapeHtml(window.location.pathname)}">Open Monte Wallet</a>`;
+    const response = await apiFetch(`/api/public/receipt/${encodeURIComponent(receiptRef)}`, { timeoutMs: 20_000 });
+    const receipt = response.data?.receipt;
+    if (!response.ok || !receipt) {
+      body.innerHTML = `
+        <div class="chama-public-error">
+          <span class="dialog-icon coral">${icon("alert")}</span>
+          <h2>Receipt not found</h2>
+          <p>${escapeHtml(response.data?.error || "This receipt link is invalid or the transaction could not be found.")}</p>
+          ${openWalletLink}
+        </div>`;
+      return;
+    }
+
+    publicReceiptData = { receipt, transaction: publicReceiptToTransaction(receipt) };
+    const sign = receipt.direction === "in" ? "+" : receipt.direction === "out" ? "−" : "";
+    const details = [
+      ["Service fee", formatMoney(receipt.fee)],
+      [receipt.direction === "out" ? "Total deducted" : "Total charged", formatMoney(receipt.total)],
+      ["Net amount", formatMoney(receipt.netAmount)]
+    ];
+    if (Number(receipt.autoSaved) > 0) details.push(["Auto-Saved", formatMoney(receipt.autoSaved)]);
+
+    body.innerHTML = `
+      ${buildReceiptCardHtml({
+        typeLabel: receipt.typeLabel || "Transaction",
+        status: receipt.status,
+        sign,
+        amountText: formatMoney(receipt.amount),
+        title: receipt.description || receipt.typeLabel || "Transaction",
+        reference: receipt.reference || "-",
+        dateText: formatDateTime(receipt.date),
+        method: receipt.method,
+        details,
+        accountName: receipt.accountName || "",
+        note: receipt.note
+      })}
+      <div class="receipt-public-actions">
+        <button class="btn btn-dark btn-full" type="button" id="public-receipt-pdf">${icon("download")} Download PDF</button>
+        <button class="btn btn-outline btn-full" type="button" id="public-receipt-print">${icon("print")} Print</button>
+        ${openWalletLink}
+      </div>`;
+
+    $("#public-receipt-pdf")?.addEventListener("click", () => {
+      if (!publicReceiptData) return;
+      saveReceiptPdfFile(publicReceiptData.transaction, { fullName: publicReceiptData.receipt.accountName }, publicReceiptData.receipt.reference);
+    });
+    $("#public-receipt-print")?.addEventListener("click", () => window.print());
   }
 
   /* ---------- 11b. Receipts view ---------- */
@@ -6564,6 +6655,73 @@
     return Number.isFinite(number) ? number : fallback;
   }
 
+  function receiptStatusTone(status) {
+    const value = String(status || "").toLowerCase();
+    if (/fail|reject|cancel|declin/.test(value)) return "failed";
+    if (/pend|process|wait|initiated|pending/.test(value)) return "pending";
+    return "completed";
+  }
+
+  function receiptStatusLabel(status) {
+    const value = String(status || "Completed").trim();
+    return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : "Completed";
+  }
+
+  function buildReceiptCardHtml({
+    typeLabel,
+    status,
+    sign,
+    amountText,
+    title,
+    reference,
+    dateText,
+    method,
+    details = [],
+    accountName = "",
+    accountSub = "",
+    note = "",
+    generatedAt = ""
+  }) {
+    const tone = receiptStatusTone(status);
+    const badgeIcon = tone === "completed" ? icon("check") : tone === "failed" ? icon("alert") : "";
+    const rows = [
+      ["Description", title],
+      ["Reference", reference],
+      ["Date & Time", dateText],
+      ["Payment method", method],
+      ...details,
+      ...(accountName ? [["Account", accountSub ? `${accountName} · ${accountSub}` : accountName]] : []),
+      ...(note ? [["Note", note]] : [])
+    ];
+    return `
+      <article class="receipt-paper">
+        <header class="receipt-head">
+          <img class="receipt-logo" src="logo-icon.png" alt="Monte Wallet" />
+          <div class="receipt-head-text">
+            <strong>Monte Wallet</strong>
+            <span>Official Transaction Receipt</span>
+          </div>
+          <span class="receipt-badge is-${tone}">${badgeIcon}${escapeHtml(receiptStatusLabel(status))}</span>
+        </header>
+        <div class="receipt-hero">
+          <span class="receipt-pill">${escapeHtml(typeLabel || "Transaction")}</span>
+          <strong class="receipt-hero-amount ${tone === "failed" ? "is-negative" : ""}">${escapeHtml(sign)}${escapeHtml(amountText)}</strong>
+        </div>
+        <div class="receipt-details">
+          ${rows
+            .map(
+              ([label, value]) => `
+            <div class="receipt-line"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
+            )
+            .join("")}
+        </div>
+        <footer class="receipt-footer">
+          Monte Wallet official transaction receipt.<br />
+          Generated ${escapeHtml(generatedAt || formatDateTime(new Date().toISOString()))}.
+        </footer>
+      </article>`;
+  }
+
   function openReceipt(transactionId) {
     const transaction = findReceiptTransaction(transactionId);
     if (!transaction) return;
@@ -6586,71 +6744,49 @@
     const direction = receipt.direction;
     const sign = direction === "in" ? "+" : direction === "out" ? "−" : "";
 
-    $("#receipt-content").innerHTML = `
-      <h2 id="receipt-title">Transaction receipt</h2>
-      <div class="receipt-status"><span>${icon("check")} ${escapeHtml(
-      receipt.status
-    )}</span></div>
-      <div class="receipt-amount">
-        <p>${escapeHtml(TYPE_LABELS[type] || title)}</p>
-        <strong>${sign}${formatMoney(amount)}</strong>
-      </div>
-      <div class="receipt-details">
-        <div class="receipt-line"><span>Description</span><strong>${escapeHtml(
-          title
-        )}</strong></div>
-        <div class="receipt-line"><span>Reference</span><strong>${escapeHtml(
-          reference
-        )}</strong></div>
-        <div class="receipt-line"><span>Date</span><strong>${escapeHtml(
-          formatDateTime(receipt.date)
-        )}</strong></div>
-        <div class="receipt-line"><span>Payment method</span><strong>${escapeHtml(
-          receipt.method
-        )}</strong></div>
-        <div class="receipt-line"><span>Service fee</span><strong>${escapeHtml(formatMoney(fee))}</strong></div>
-        <div class="receipt-line"><span>${transaction.direction === "out" ? "Total deducted" : "Total charged"}</span><strong>${escapeHtml(formatMoney(total))}</strong></div>
-        <div class="receipt-line"><span>Net amount</span><strong>${escapeHtml(formatMoney(netAmount))}</strong></div>
-        ${(type.includes("deposit") || type === "stk" || type.includes("topup")) ? `<div class="receipt-line"><span>Auto-Saved (${autoSavePercent}%)</span><strong>${escapeHtml(formatMoney(autoSaveAmount))}</strong></div><div class="receipt-line"><span>Available from deposit</span><strong>${escapeHtml(formatMoney(Math.max(0, amount - autoSaveAmount)))}</strong></div>` : ""}
-        <div class="receipt-line"><span>Account</span><strong>${escapeHtml(
-          state.user?.fullName || "Wallet holder"
-        )}<br />${escapeHtml(state.user?.email || "")}</strong></div>
-        ${
-          receipt.note
-            ? `<div class="receipt-line"><span>Note</span><strong>${escapeHtml(
-                receipt.note
-              )}</strong></div>`
-            : ""
-        }
-      </div>
-      <p class="receipt-footer">
-        Monte Wallet official transaction receipt.<br />
-        Generated ${escapeHtml(formatDateTime(new Date().toISOString()))}.
-      </p>
-    `;
+    $("#receipt-content").innerHTML = buildReceiptCardHtml({
+      typeLabel: TYPE_LABELS[type] || title,
+      status: receipt.status,
+      sign,
+      amountText: formatMoney(amount),
+      title,
+      reference,
+      dateText: formatDateTime(receipt.date),
+      method: receipt.method,
+      details: [
+        ["Service fee", formatMoney(fee)],
+        [transaction.direction === "out" ? "Total deducted" : "Total charged", formatMoney(total)],
+        ["Net amount", formatMoney(netAmount)],
+        ...((type.includes("deposit") || type === "stk" || type.includes("topup"))
+          ? [
+              [`Auto-Saved (${autoSavePercent}%)`, formatMoney(autoSaveAmount)],
+              ["Available from deposit", formatMoney(Math.max(0, amount - autoSaveAmount))]
+            ]
+          : [])
+      ],
+      accountName: state.user?.fullName || "Wallet holder",
+      accountSub: state.user?.email || "",
+      note: receipt.note
+    });
 
     openDialog("receipt-dialog");
+  }
+
+  function receiptShareUrl(transaction) {
+    const ref = String(transaction?.reference || transaction?.id || "").trim();
+    if (!ref) return "";
+    return `${window.location.origin}${window.location.pathname}?receipt=${encodeURIComponent(ref)}`;
   }
 
   async function shareCurrentReceipt() {
     const tx = findReceiptTransaction(state.selectedReceiptId);
     if (!tx) return;
-    const amount = receiptKes(tx.amount ?? tx.netAmount);
-    const fee = receiptKes(tx.fee ?? tx.serviceFee);
-    const total = receiptKes(tx.totalDeducted ?? tx.totalCharged, tx.direction === "out" ? amount + fee : amount);
-    const text = [
-      "MONTE WALLET RECEIPT",
-      tx.title || TYPE_LABELS[String(tx.type || "").toLowerCase()] || "Transaction",
-      `Amount: ${formatMoney(amount)}`,
-      `Service fee: ${formatMoney(fee)}`,
-      `${tx.direction === "out" ? "Total deducted" : "Total charged"}: ${formatMoney(total)}`,
-      `Status: ${tx.status || "Completed"}`,
-      `Date: ${formatDateTime(tx.date || tx.createdAt || new Date().toISOString())}`,
-      `Reference: ${tx.reference || "-"}`
-    ].join("\n");
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
-      await navigator.clipboard.writeText(text);
+    const receipt = normalizeReceiptTransaction(tx);
+    const amount = receipt.amount;
+    const sign = receipt.direction === "in" ? "+" : receipt.direction === "out" ? "−" : "";
+    const url = receiptShareUrl(tx);
+    const text = `Monte Wallet Receipt (${sign}${formatMoney(amount)} · ${receiptStatusLabel(receipt.status)}): ${url}`;
+    const markCopied = () => {
       const shareButton = $("#share-receipt");
       if (shareButton) {
         const original = shareButton.dataset.originalText || shareButton.textContent;
@@ -6659,17 +6795,32 @@
         window.clearTimeout(shareButton._copiedTimer);
         shareButton._copiedTimer = window.setTimeout(() => { shareButton.textContent = original; }, 2000);
       }
-      showToast("Receipt copied!", "Ready to paste in WhatsApp or email.", "success");
+    };
+    try {
+      if (navigator.share && url) {
+        await navigator.share({ title: "Monte Wallet Receipt", text, url });
+        return;
+      }
     } catch (error) {
       if (error?.name === "AbortError") return;
-      const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
-      try {
-        window.open(whatsappUrl, "_blank", "noopener,noreferrer");
-        showToast("Opening WhatsApp", "Your receipt summary is ready to share.", "success");
-      } catch {
-        showToast("Could not copy receipt", "Allow clipboard access or download the PDF instead.", "error");
-      }
     }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
+      await navigator.clipboard.writeText(text);
+      markCopied();
+      showToast("Receipt link copied!", "Ready to paste in WhatsApp or any chat.", "success");
+      return;
+    } catch {
+      // fall through to WhatsApp
+    }
+    if (url) {
+      try {
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+        showToast("Opening WhatsApp", "Your receipt link is ready to share.", "success");
+        return;
+      } catch { /* ignore */ }
+    }
+    showToast("Could not share receipt", "Allow clipboard access or download the PDF instead.", "error");
   }
 
   /* ---------- Monte Virtual Card preview ---------- */
@@ -7131,17 +7282,14 @@
     }
   }
 
-  function downloadReceiptById(transactionId) {
-    if (!state.user) return;
-    const transaction = findReceiptTransaction(transactionId);
-    if (!transaction) { showToast("Receipt unavailable", "Refresh the receipts list and try again.", "error"); return; }
+  function saveReceiptPdfFile(transaction, user, fileRef) {
     let url = "";
     try {
-      const blob = buildReceiptPdfBlob(transaction, state.user);
+      const blob = buildReceiptPdfBlob(transaction, user);
       url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      const reference = String(transaction.reference || transaction.id || "transaction").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);
+      const reference = String(fileRef || transaction.reference || transaction.id || "transaction").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);
       link.download = `monte-receipt-${reference}.pdf`;
       document.body.appendChild(link);
       link.click();
@@ -7153,6 +7301,13 @@
       console.error("Receipt PDF export failed:", error);
       showToast("Receipt could not be downloaded", "Please try again.", "error");
     }
+  }
+
+  function downloadReceiptById(transactionId) {
+    if (!state.user) return;
+    const transaction = findReceiptTransaction(transactionId);
+    if (!transaction) { showToast("Receipt unavailable", "Refresh the receipts list and try again.", "error"); return; }
+    saveReceiptPdfFile(transaction, state.user, transaction.reference || transaction.id);
   }
 
   function downloadReceipt() {

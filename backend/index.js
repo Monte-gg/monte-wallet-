@@ -17,6 +17,7 @@ import {
   createDepositRecord,
   deleteUserByEmail,
   findChamaByContributionReference,
+  findPublicReceiptByReference,
   getChamaById,
   getDepositByReference,
   getStorageMode,
@@ -2972,6 +2973,19 @@ app.get("/api/chamas/public/:id/status/:reference", async (req, res) => {
   } catch (err) {
     console.error("GET /api/chamas/public/:id/status failed:", err.message);
     return res.status(err.statusCode || 500).json({ ok: false, error: err.message || "Could not check payment status." });
+  }
+});
+
+app.get("/api/public/receipt/:ref", async (req, res) => {
+  try {
+    const result = await findPublicReceiptByReference(req.params.ref);
+    if (!result) {
+      return res.status(404).json({ ok: false, error: "Receipt not found." });
+    }
+    return res.json(result);
+  } catch (err) {
+    console.error("GET /api/public/receipt/:ref failed:", err.message);
+    return res.status(500).json({ ok: false, error: "Could not load this receipt." });
   }
 });
 

@@ -755,3 +755,141 @@ export async function migrateUserEmailReferences(oldEmail, newEmail) {
 
   return outcome;
 }
+
+/* ---------- Public receipt lookup (safe fields only) ---------- */
+
+const RECEIPT_TYPE_LABELS = {
+  deposit: "Deposit",
+  withdrawal: "Withdrawal",
+  receive: "Money received",
+  transfer: "Money sent",
+  bill: "Bill payment",
+  budget: "Bills budget transfer",
+  savings: "Savings transfer",
+  chama: "Chama contribution",
+  stk: "M-Pesa deposit"
+};
+
+function safePublicReceipt({ type, status, amount, fee, total, description, reference, date, method, accountName, note, direction, netAmount, autoSaved }) {
+  return {
+    type: String(type || "transaction"),
+    typeLabel: RECEIPT_TYPE_LABELS[String(type || "").toLowerCase()] || "Transaction",
+    status: String(status || "Completed"),
+    amount: Number(amount) || 0,
+    fee: Number(fee) || 0,
+    total: Number(total) || 0,
+    netAmount: Number(netAmount ?? amount) || 0,
+    description: String(description || ""),
+    reference: String(reference || ""),
+    date: String(date || new Date().toISOString()),
+    method: String(method || "M-Pesa"),
+    accountName: String(accountName || "Monte Wallet member"),
+    note: String(note || ""),
+    direction: String(direction || "internal"),
+    autoSaved: Number(autoSaved) || 0
+  };
+}
+
+function receiptFromDepositRow(row, accountName = "") {
+  return safePublicReceipt({
+    type: "deposit",
+    status: row.status,
+    amount: row.wallet_amount,
+    fee: row.service_fee,
+    total: row.total_charged,
+    description: "M-Pesa wallet deposit",
+    reference: row.mpesa_receipt || row.reference,
+    date: row.created_at,
+    method: row.method_name || "M-Pesa",
+    accountName,
+    note: row.note,
+    direction: "in"
+  });
+}
+
+function receiptFromWalletTransaction(tx, accountName = "") {
+  const type = String(tx?.type || "").toLowerCase();
+  const amount = Number(tx?.amount ?? tx?.netAmount) || 0;
+  const fee = Number(tx?.fee ?? tx?.serviceFee) || 0;
+  const direction = String(tx?.direction || "internal");
+  return safePublicReceipt({
+    type,
+    status: tx?.status,
+    amount,
+    fee,
+    total: Number(tx?.totalDeducted ?? tx?.totalCharged) || (direction === "out" ? amount + fee : amount),
+    description: String(tx?.title || tx?.description || ""),
+    reference: String(tx?.reference || tx?.id || ""),
+    date: tx?.date || tx?.createdAt,
+    method: String(tx?.method || "M-Pesa"),
+    accountName,
+    note: String(tx?.note || ""),
+    direction,
+    netAmount: Number(tx?.netAmount) || amount,
+    autoSaved: Number(tx?.autoSaved ?? tx?.autoSaveAmount) || 0
+  });
+}
+
+function walletHasReceiptReference(wallet, ref) {
+  const transactions = Array.isArray(wallet?.transactions) ? wallet.transactions : [];
+  return transactions.find(
+    (tx) => String(tx?.reference || "") === ref || String(tx?.id || "") === ref
+  ) || null;
+}
+
+export async function findPublicReceiptByReference(reference) {
+  const ref = String(reference || "").trim();
+  if (!ref || ref.length > 160) return null;
+
+  // 1) Dedicated deposits ledger (richest data for M-Pesa deposits).
+  try {
+    const deposit = await getDepositByReference(ref);
+    if (deposit) {
+      const owner = await getUserByEmail(deposit.user_email).catch(() => null);
+      return { ok: true, receipt: receiptFromDepositRow(deposit, owner?.fullName || "") };
+    }
+  } catch (err) {
+    console.warn("[store] public receipt deposit lookup failed:", err.message);
+  }
+
+  // 2) Scan wallet transaction lists for withdrawals, bills, transfers, chama, etc.
+  if (hasSupabaseConfig) {
+    try {
+      const rows = await supabaseRest(
+        `monte_wallets?select=full_name,wallet&limit=2000`
+      );
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          const tx = walletHasReceiptReference(row.wallet, ref);
+          if (tx) {
+            return { ok: true, receipt: receiptFromWalletTransaction(tx, row.full_name || "") };
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[store] public receipt wallet scan failed:", err.message);
+    }
+  }
+
+  // 3) Local JSON fallback.
+  try {
+    const store = await readLocalStore();
+    for (const user of Object.values(store)) {
+      const tx = walletHasReceiptReference(user?.wallet, ref);
+      if (tx) {
+        return { ok: true, receipt: receiptFromWalletTransaction(tx, user?.fullName || "") };
+      }
+    }
+  } catch (err) {
+    console.warn("[store] public receipt local scan failed:", err.message);
+  }
+
+  const deposits = await readLocalDeposits().catch(() => ({}));
+  const localDeposit = deposits[ref];
+  if (localDeposit) {
+    const owner = await getUserByEmail(localDeposit.user_email).catch(() => null);
+    return { ok: true, receipt: receiptFromDepositRow(localDeposit, owner?.fullName || "") };
+  }
+
+  return null;
+}
